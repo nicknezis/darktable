@@ -16,6 +16,13 @@
     along with darktable.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include "common/darktable.h"
+#include "common/gaussian.h"
+#include "common/imagebuf.h"
+#include "common/math.h"
+#include "develop/masks.h"
+#include "develop/pixelpipe.h"
+
 /* How are "detail masks" implemented?
 
   The detail masks (DM) are used by the dual demosaicer and as a
