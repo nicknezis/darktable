@@ -371,9 +371,22 @@ gboolean process_slang(dt_iop_module_t *self,
 
   int err = !dev_U2 || !dev_U4 || !dev_U4_t || !dev_U4_tt;
 
-  for(int j = -K; j <= 0 && !err; j++)
+  // the queue holds a bounded number of dispatches, so a pending shutdown
+  // stops the loop a few patches after it was requested. The output is then
+  // left unwritten, the pipe discards it as in process_cl()
+  const int total_patches = K * (2 * K + 1) + K + 1;
+  int done = 0;
+  gboolean aborted = FALSE;
+  for(int j = -K; j <= 0 && !err && !aborted; j++)
     for(int i = -K; i <= (j < 0 ? K : 0) && !err; i++)
     {
+      if(dt_dev_piece_shutdown(piece, (total_patches - done) > 5))
+      {
+        aborted = TRUE;
+        break;
+      }
+      done++;
+
       const int q[2] = { i, j };
       err = dt_slang_gpu_run_2d_args("nlmeans", "nlmeans_dist", pwidth, pheight,
                                      SLIMG_DEV(dev_in), SLBUF_DEV(dev_U4), SLARG(width), SLARG(height),
@@ -390,7 +403,7 @@ gboolean process_slang(dt_iop_module_t *self,
     }
 
   // normalize and blend
-  if(!err)
+  if(!err && !aborted)
     err = dt_slang_gpu_run_2d_args("nlmeans", "nlmeans_finish", width, height,
                                    SLIMG_DEV(dev_in), SLBUF_DEV(dev_U2), SLIMG_DEV(dev_out),
                                    SLARG(width), SLARG(height), SLARG(weight));
