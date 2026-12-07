@@ -42,7 +42,8 @@ basecurve_lut(read_only image2d_t in, write_only image2d_t out, const int width,
 
   float4 pixel = Areadpixel(in, x, y);
 
-  float ratio = 1.f;
+  // no luminance maps to black, as on the CPU (basecurve.c apply_curve)
+  float ratio = 0.f;
   const float lum = mul * dt_rgb_norm(pixel, preserve_colors, use_work_profile, profile_info, lut);
   if(lum > 0.f)
   {
