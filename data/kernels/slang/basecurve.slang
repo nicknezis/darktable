@@ -37,7 +37,8 @@ void basecurve_lut(uint3 gid : SV_DispatchThreadID,
 
   const float a[3] = { coeffs[0], coeffs[1], coeffs[2] };
   float4 pixel = in.readA(int2(x, y));
-  float ratio = 1.0f;
+  // no luminance maps to black, as on the CPU (basecurve.c apply_curve)
+  float ratio = 0.0f;
   const float lum = mul * dt_rgb_norm(pixel, preserve_colors, use_work_profile, profile_info[0], lut);
   if(lum > 0.0f)
     ratio = fp32_div(mul * lookup_unbounded(table, lum, a), lum);
