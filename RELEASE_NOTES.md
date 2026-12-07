@@ -705,6 +705,10 @@ changes (where available).
 
 ## Bug Fixes
 
+- Fixed dark pixels turning into specks of saturated color in base
+  curve with "preserve colors" set, when an earlier module left them
+  with no luminance, for example color mapping in deep shadows.
+
 - Fixed lighttable previews appearing soft at 100% when an image was
   positioned at a fractional offset.
 
