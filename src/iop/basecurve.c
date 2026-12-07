@@ -1238,7 +1238,10 @@ static inline void apply_curve(
   DT_OMP_FOR()
   for(size_t k = 0; k < 4*npixels; k += 4)
   {
-    float ratio = 1.f;
+    // no luminance maps to black, as a tiny positive one does through
+    // table[0] = 0. Passing these pixels through instead let the sign of a
+    // rounding error decide between black and a saturated color
+    float ratio = 0.f;
     // FIXME: Determine if we can get rid of the conditionals within this function in some way to improve performance.
     // However, solving this one is much harder than the conditional for legacy vs. current
     const float lum = mul * dt_rgb_norm(in+k, preserve_colors, work_profile);
