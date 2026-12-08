@@ -124,6 +124,11 @@ public float dt_sqrt_refined(float x)
 
 // as dt_fast_hypot() in ../common.h: no overflow guard, so callers must keep
 // the squares in range
+public float4 dt_sqrt_refined_4(float4 x)
+{
+  return float4(dt_sqrt_refined(x.x), dt_sqrt_refined(x.y), dt_sqrt_refined(x.z), dt_sqrt_refined(x.w));
+}
+
 public float dt_fast_hypot(float x, float y) { return dt_sqrt_refined(x * x + y * y); }
 
 public float4 dt_fast_hypot_4(float4 a, float4 b)
