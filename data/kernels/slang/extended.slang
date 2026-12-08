@@ -629,7 +629,7 @@ void graduatednd(uint3 gid : SV_DispatchThreadID,
   if(density > 0.0f)
   {
     const float dens = dtcl_exp2(density * clipf(0.5f + len));
-    pixel = pixel / (color + (float4(1.0f) - color) * float4(dens));
+    pixel = fp32_div_4(pixel, color + (float4(1.0f) - color) * float4(dens));
   }
   else
   {
