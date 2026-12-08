@@ -635,6 +635,8 @@ static int make_tests(test_t *t)
                                            0.0139f, 0.0971f, 0.7141f, 0.0f };
   static const float cm_xyz_to_rgb[12] = { 3.1339f, -1.6169f, -0.4906f, 0.0f, -0.9788f, 1.9161f, 0.0335f, 0.0f,
                                            0.0719f, -0.2290f, 1.4052f, 0.0f };
+  static const float cm_rgb_to_lms[12] = { 0.3986f, 0.5232f, 0.0782f, 0.0f, 0.1132f, 0.8143f, 0.0725f, 0.0f,
+                                           0.0103f, 0.1019f, 0.7351f, 0.0f };
   static const float cm_mix[12] = { 1.05f, -0.03f, -0.02f, 0.0f, -0.04f, 1.06f, -0.02f, 0.0f,
                                     0.01f, -0.06f, 1.05f, 0.0f };
   static const char *cm_kernels[5] = { "channelmixerrgb_CAT16", "channelmixerrgb_bradford_linear",
@@ -655,12 +657,17 @@ static int make_tests(test_t *t)
       TEST_TOL(cm_labels[k][mode], "channelmixer", cm_kernels[k], mode == 1 ? 1e-3 : 0.0,
            IMG_IN("in", image_in), IMG_OUT("out"), INT("width", W), INT("height", H),
            BUFFER("RGB_to_XYZ", cm_rgb_to_xyz, sizeof(cm_rgb_to_xyz)),
-           BUFFER("XYZ_to_RGB", cm_xyz_to_rgb, sizeof(cm_xyz_to_rgb)), BUFFER("MIX", cm_mix, sizeof(cm_mix)),
+           BUFFER("XYZ_to_RGB", cm_xyz_to_rgb, sizeof(cm_xyz_to_rgb)),
+           BUFFER("RGB_to_LMS", cm_rgb_to_lms, sizeof(cm_rgb_to_lms)),
+           BUFFER("MIX_to_XYZ", cm_mix, sizeof(cm_mix)),
            FLOAT4("illuminant", 0.97f, 1.01f, 0.78f, 0.0f), FLOAT4("saturation", 0.1f, -0.05f, 0.08f, 0.0f),
            FLOAT4("lightness", 0.02f, 0.05f, -0.03f, 0.0f), FLOAT4("grey", 0.3f, 0.6f, 0.1f, 0.0f),
            FLOAT("p", 1.02f), FLOAT("gamut", mode == 0 ? 0.5f : 0.0f), INT("clip", mode == 0),
            INT("apply_grey", mode == 2), INT("version", mode == 0 ? 2 : mode == 1 ? 0 : 1));
-      t[n - 1].outliers = mode == 1 ? 8 : 0;
+      // the unclipped grey mix sums channels of up to 1e6 with opposite
+      // signs, so a one ulp difference in the refined divisions of
+      // luma_chroma() can move a few pixels past 1e-4 (llvmpipe: 12)
+      t[n - 1].outliers = mode == 1 ? 8 : mode == 2 ? 16 : 0;
     }
 
   // the raw stage. Two Bayer layouts, RGGB and BGGR, and an X-Trans pattern
