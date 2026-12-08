@@ -301,7 +301,8 @@ void satcurve_prepare_perceptual_guide(uint3 gid : SV_DispatchThreadID,
   const float4 xyY = dt_D65_XYZ_to_xyY(xyz);
   const float4 JCH = xyY_to_dt_UCS_JCH(xyY, L_white);
   const float norm = max(L_white, 1e-6f);
-  out.write(int2(x, y), float4(JCH.x / norm, JCH.y * dtcl_cos(JCH.z) / norm, JCH.y * dtcl_sin(JCH.z) / norm, 0.f));
+  out.write(int2(x, y), float4(fp32_div(JCH.x, norm), fp32_div(JCH.y * dtcl_cos(JCH.z), norm),
+                               fp32_div(JCH.y * dtcl_sin(JCH.z), norm), 0.f));
 }
 
 [shader("compute")]
@@ -362,7 +363,7 @@ void satcurve_mask_from_control(uint3 gid : SV_DispatchThreadID,
   const float weight = neutral_w * noise_w;
 
   const float value = clamp(raw_value + weight * (filtered_value - raw_value), 0.f, 1.f);
-  const float t = sqrt(value);
+  const float t = dt_sqrt_refined(value);
   out.write(int2(x, y), float4(1.f - .5f * t, 1.f - t, 1.f - .5f * t, in.Areadpixel(x, y).w));
 }
 
