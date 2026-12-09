@@ -2480,15 +2480,14 @@ static int make_tests(test_t *t)
       { "lens_distort_bilinear", "lens_distort_bicubic", "lens_distort_lanczos2", "lens_distort_lanczos3" },
       { "lens_distort_bilinear nan", "lens_distort_bicubic nan", "lens_distort_lanczos2 nan", "lens_distort_lanczos3 nan" },
       { "lens_distort_bilinear grid", "lens_distort_bicubic grid", "lens_distort_lanczos2 grid", "lens_distort_lanczos3 grid" } };
-    // for blue the bicubic kernel weighs clamped taps, whose weights can
-    // nearly cancel: one pixel here lands 2.4e-5 away on lavapipe
     for(int v = 0; v < 3; v++)
       for(int d = 0; d < 4; d++)
         TEST_TOL(ln_labels[v][d], "basic", ln_kernels[d], 1e-4,
                  IMG_IN("in", image_in), IMG_OUT("out"), INT("width", W), INT("height", H),
                  INT("iwidth", W), INT("iheight", H), INT("roi_in_x", 7), INT("roi_in_y", -3),
                  BUFFER("pi", v == 2 ? ln_grid : ln_pi[v], v == 2 ? sizeof(ln_grid) : sizeof(ln_pi[v])),
-                 INT("do_nan_checks", v == 1), INT("step", v == 2 ? LS : 1), INT("gwidth", v == 2 ? LGW : W));
+                 INT("do_nan_checks", v == 1), INT("step", v == 2 ? LS : 1), INT("gwidth", v == 2 ? LGW : W),
+                 INT("show_mask", 1));
 
     // lensfun's vignetting correction factors, four to a pixel, per pixel and
     // on a grid of step 4
