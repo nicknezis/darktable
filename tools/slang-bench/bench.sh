@@ -3,7 +3,7 @@
 # exposure, tone equalizer, color calibration, sharpen, color equalizer, AgX)
 # on one raw: CPU vs OpenCL vs Slang, N exports in one darktable-cli process each
 #
-# usage: bench.sh <darktable checkout with build/> [N=5] [SIZE=0]
+# usage: bench.sh <darktable checkout with build/, or darktable.app> [N=5] [SIZE=0]
 # SIZE is the export's longest side in pixels; 0 exports at full resolution
 # writes results to ./fullpipe-results/ (logs, pngs, summary.md)
 # RESOURCES sets darktable's resourcelevel (default: "default", what users get;
@@ -20,9 +20,23 @@ export LC_ALL=C
 SRC=$(cd "$1" && pwd); N=${2:-5}; SIZE=${3:-0}
 RESOURCES=${RESOURCES:-default}
 HERE=$(cd "$(dirname "$0")" && pwd)
-CLI=$SRC/build/bin/darktable-cli
-[ -x "$CLI" ] || CLI=$(ls -d $SRC/build/bin/darktable-cli* 2>/dev/null | head -1)
-DEFAULT_IMG=$SRC/src/tests/integration/images/mire1.cr2
+if [ -x "$SRC/Contents/MacOS/darktable-cli" ]; then
+  # a macOS app bundle: testers without a build have no checkout, so the
+  # test image is fetched into the working directory and dE is skipped
+  APP=1
+  CLI=$SRC/Contents/MacOS/darktable-cli
+  DEFAULT_IMG=$PWD/mire1.cr2
+  if [ -z "${IMG:-}" ] && [ ! -f "$DEFAULT_IMG" ]; then
+    curl -fsSL -o "$DEFAULT_IMG" https://github.com/darktable-org/darktable-tests/raw/master/images/mire1.cr2 \
+      || { rm -f "$DEFAULT_IMG"; echo "could not download mire1.cr2; set IMG to a raw" >&2; exit 1; }
+  fi
+else
+  APP=0
+  CLI=$SRC/build/bin/darktable-cli
+  [ -x "$CLI" ] || CLI=$(ls -d $SRC/build/bin/darktable-cli* 2>/dev/null | head -1)
+  DEFAULT_IMG=$SRC/src/tests/integration/images/mire1.cr2
+fi
+[ -n "$CLI" ] && [ -x "$CLI" ] || { echo "no darktable-cli in $SRC" >&2; exit 1; }
 IMG=${IMG:-$DEFAULT_IMG}
 [ -f "$IMG" ] || { echo "no such image: $IMG" >&2; exit 1; }
 IMG=$(cd "$(dirname "$IMG")" && pwd)/$(basename "$IMG")
@@ -31,10 +45,10 @@ case $XMP in */*|*.xmp) ;; *) XMP=$HERE/$XMP.xmp ;; esac
 [ -f "$XMP" ] || { echo "no such edit: $XMP" >&2; exit 1; }
 # darktable picks the loader by extension, so the links keep the raw's own
 EXT=${IMG##*.}
-DE=$SRC/src/tests/integration/deltae
+DE=$([ $APP = 0 ] && echo "$SRC/src/tests/integration/deltae")
 # deltae is normally built by the integration test runner; build it here
 # the same way when nobody has run those tests yet
-if [ ! -x "$DE" ] && [ -f "$SRC/src/tests/integration/src/deltae.c" ]; then
+if [ $APP = 0 ] && [ ! -x "$DE" ] && [ -f "$SRC/src/tests/integration/src/deltae.c" ]; then
   libs=$(pkg-config --cflags --libs libpng 2>/dev/null)
   ${CC:-cc} -O2 -std=c99 -o "$DE" "$SRC/src/tests/integration/src/deltae.c" $libs -lm 2>/dev/null
 fi
@@ -64,7 +78,11 @@ run slang  --disable-opencl --conf slang_gpu=TRUE
   echo
   echo "- os: $(uname -srm)"
   echo "- cpu: ${cpu# }"
-  echo "- commit: $(git -C "$SRC" rev-parse --short HEAD 2>/dev/null)"
+  if [ $APP = 1 ]; then
+    echo "- build: $("$CLI" --version 2>/dev/null | head -1)"
+  else
+    echo "- commit: $(git -C "$SRC" rev-parse --short HEAD 2>/dev/null)"
+  fi
   # the summary gets posted: name the test image only, not people's photos
   echo "- image: $([ "$IMG" = "$DEFAULT_IMG" ] && echo mire1.cr2 || echo "a .$EXT raw"), $(grep -m1 -oE 'export imgid [0-9]+, [0-9]+x[0-9]+' "$OUT/cpu.log" | awk '{print $NF}')"
   echo "- edit: $(basename "$XMP")"
@@ -107,7 +125,11 @@ run slang  --disable-opencl --conf slang_gpu=TRUE
   echo; echo "slang per-module time, last export (ms; GPU work is async, so trust the pipe total):"; echo
   awk '/pixel pipeline processing took/{last=buf; buf=""; next} /processed .* on /{buf=buf $0 "\n"} END{printf "%s", last}' "$OUT/slang.log" | sed -E 's/.*took ([0-9.]+) secs.*processed .([a-z0-9_]+). on ([A-Z]+).*/- \2 (\3): \1/' | awk '{printf "- %s %s %.0f\n", $2, $3, $4*1000}'
   echo; echo "max / avg dE on the first export:"; echo
-  [ -x "$DE" ] || echo "- not available: building src/tests/integration/src/deltae.c needs a C compiler and libpng"
+  if [ $APP = 1 ]; then
+    echo "- not available: needs a darktable checkout"
+  else
+    [ -x "$DE" ] || echo "- not available: building src/tests/integration/src/deltae.c needs a C compiler and libpng"
+  fi
   for pair in "cpu opencl" "cpu slang" "opencl slang"; do
     [ -x "$DE" ] || break
     set -- $pair
