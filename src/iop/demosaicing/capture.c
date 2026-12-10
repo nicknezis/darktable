@@ -1302,7 +1302,10 @@ static gboolean _capture_sharpen_slang(dt_iop_module_t *self,
   free(table);
 
   const int zero = 0;
-  const float thrs = d->cs_thrs;
+  const float threshold = 0.6f * sqrf(d->cs_thrs);
+  const float offset = -2.5f + 100.0f * threshold;
+  const float cv_min = expf((offset - logf(99.0f)) / 200.0f) - 1.0f;
+  const float cv_min2 = cv_min > 0.0f ? cv_min * cv_min : -1.0f;
   int err = !blendmask || !luminance || !tmp2 || !tmp1 || !gcoeffs || !gauss_idx || !dev_rgb;
   if(!err)
     err = dt_slang_gpu_run_2d_args("basic", "interpolation_copy", width, height,
@@ -1318,8 +1321,8 @@ static gboolean _capture_sharpen_slang(dt_iop_module_t *self,
                                    SLBUF_DEV(blendmask), SLBUF_DEV(tmp2), SLARG(width), SLARG(height));
   if(!err)
     err = dt_slang_gpu_run_2d_args("capture", "modify_blend", width, height,
-                                   SLBUF_DEV(tmp2), SLBUF_DEV(tmp1), SLBUF_DEV(luminance), SLARG(thrs),
-                                   SLARG(width), SLARG(height));
+                                   SLBUF_DEV(tmp2), SLBUF_DEV(tmp1), SLBUF_DEV(luminance), SLARG(offset),
+                                   SLARG(width), SLARG(height), SLARG(cv_min2));
   if(!err)
     err = dt_gaussian_fast_blur_slang_buffer(tmp2, blendmask, width, height, 2.0f, 0.0f, 1.0f);
   if(!err)
