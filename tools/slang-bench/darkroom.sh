@@ -3,7 +3,7 @@
 # zooms to 100%, pans and zooms back to fit (darkroom.lua), CPU vs OpenCL
 # vs Slang, one darktable process per path. Needs darktable built with Lua.
 #
-# usage: darkroom.sh <darktable checkout with build/> [PANS=8]
+# usage: darkroom.sh <darktable checkout with build/, or darktable.app> [PANS=8]
 # writes results to ./darkroom-results/ (logs, summary.md)
 # IMG and XMP as for bench.sh (XMP=heavy for heavy.xmp); WAIT_MS is how
 # long each step waits for the pipes (default 4000); WINDOW is the
@@ -14,9 +14,21 @@ set -u
 export LC_ALL=C
 SRC=$(cd "$1" && pwd); PANS=${2:-8}
 HERE=$(cd "$(dirname "$0")" && pwd)
-DT=$SRC/build/bin/darktable
-[ -x "$DT" ] || { echo "no darktable binary in $SRC/build/bin" >&2; exit 1; }
-DEFAULT_IMG=$SRC/src/tests/integration/images/mire1.cr2
+if [ -x "$SRC/Contents/MacOS/darktable" ]; then
+  # a macOS app bundle, as in bench.sh
+  APP=1
+  DT=$SRC/Contents/MacOS/darktable
+  DEFAULT_IMG=$PWD/mire1.cr2
+  if [ -z "${IMG:-}" ] && [ ! -f "$DEFAULT_IMG" ]; then
+    curl -fsSL -o "$DEFAULT_IMG" https://github.com/darktable-org/darktable-tests/raw/master/images/mire1.cr2 \
+      || { rm -f "$DEFAULT_IMG"; echo "could not download mire1.cr2; set IMG to a raw" >&2; exit 1; }
+  fi
+else
+  APP=0
+  DT=$SRC/build/bin/darktable
+  [ -x "$DT" ] || { echo "no darktable binary in $SRC/build/bin" >&2; exit 1; }
+  DEFAULT_IMG=$SRC/src/tests/integration/images/mire1.cr2
+fi
 IMG=${IMG:-$DEFAULT_IMG}
 [ -f "$IMG" ] || { echo "no such image: $IMG" >&2; exit 1; }
 XMP=${XMP:-scene-referred}
@@ -98,7 +110,11 @@ median() { sort -n | awk '{ v[NR] = $1 } END { if(NR) printf "%d", (NR % 2) ? v[
   echo
   echo "- os: $(uname -srm)"
   echo "- cpu: ${cpu# }"
-  echo "- commit: $(git -C "$SRC" rev-parse --short HEAD 2>/dev/null)"
+  if [ $APP = 1 ]; then
+    echo "- build: $("$SRC/Contents/MacOS/darktable-cli" --version 2>/dev/null | head -1)"
+  else
+    echo "- commit: $(git -C "$SRC" rev-parse --short HEAD 2>/dev/null)"
+  fi
   echo "- image: $([ "$IMG" = "$DEFAULT_IMG" ] && echo mire1.cr2 || echo "a .$EXT raw")"
   echo "- edit: $(basename "$XMP")"
   echo "- window: $WINDOW points; open, zoom 100%, $PANS pans, fit; ${WAIT_MS} ms per step"
