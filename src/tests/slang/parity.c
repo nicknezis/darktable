@@ -949,10 +949,15 @@ static int make_tests(test_t *t)
     TEST("capture_dilatemask", "capture", "capture_dilatemask",
          BUFFER("in", cs_sparse, sizeof(cs_sparse)), BUFFER_OUT("out", NULL, sizeof(cs_tmp)), INT("width", W),
          INT("height", H));
+    // offset and cv_min2 as _capture_sharpen_cl() derives them from contrast sensitivity 0.4 and 1.0
     TEST("modify_blend", "capture", "modify_blend",
          BUFFER_OUT("blend", cs_blend, sizeof(cs_blend)), BUFFER("Yold", cs_y, sizeof(cs_y)),
-         BUFFER_OUT("luminance", NULL, sizeof(cs_lum)), FLOAT("dthresh", 0.4f), INT("width", W),
-         INT("height", H));
+         BUFFER_OUT("luminance", NULL, sizeof(cs_lum)), FLOAT("offset", 7.1f), INT("width", W),
+         INT("height", H), FLOAT("cv_min2", 1.5884e-4f));
+    TEST("modify_blend sensitivity 1", "capture", "modify_blend",
+         BUFFER_OUT("blend", cs_blend, sizeof(cs_blend)), BUFFER("Yold", cs_y, sizeof(cs_y)),
+         BUFFER_OUT("luminance", NULL, sizeof(cs_lum)), FLOAT("offset", 57.5f), INT("width", W),
+         INT("height", H), FLOAT("cv_min2", 0.091695f));
     TEST_LINE("final_blend", "capture", "final_blend", 0.0, W * H,
               BUFFER_OUT("blendmask", cs_blend, sizeof(cs_blend)), BUFFER("unblurred", cs_tmp, sizeof(cs_tmp)),
               INT("pixels", W * H));
