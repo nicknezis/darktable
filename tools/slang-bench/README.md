@@ -53,6 +53,20 @@ is full resolution). `RESOURCES` sets darktable's `resourcelevel`: the default,
 tiled because of it. Extra `darktable-cli` arguments go in `BENCH_ARGS`, for
 example to pick an OpenCL platform.
 
+### prebuilt app on macOS
+
+Instead of a checkout, the first argument can be a `darktable.app` with
+the Slang path, for example from a mounted disk image. The scripts then
+download `mire1.cr2` into the current folder unless `IMG` is set, and the
+summary names the build instead of the commit. It has no dE between the
+paths, which needs a checkout. The other files of `tools/slang-bench`
+must stay next to the script, for the edits.
+
+```bash
+mkdir /tmp/slang-bench && cd /tmp/slang-bench
+bash <slang-bench folder>/bench.sh /Volumes/darktable/darktable.app 5
+```
+
 ### heavy edit, other raws
 
 `XMP=heavy` runs `heavy.xmp` instead: the same edit plus diffuse, with
