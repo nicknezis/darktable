@@ -47,7 +47,7 @@ run() { # <name> [extra args]
   mkdir -p "$OUT/$name"
   "$CLI" "$OUT/in" "$XMP" "$OUT/$name/\$(FILE_NAME).png" \
     --width $SIZE --height $SIZE --hq true --apply-custom-presets false \
-    --core --configdir "$OUT/config-$name" --conf host_memory_limit=8192 --conf resourcelevel=$RESOURCES \
+    --core --configdir "$OUT/config-$name" --cachedir "$OUT/cache-$name" --conf host_memory_limit=8192 --conf resourcelevel=$RESOURCES \
     --conf plugins/lighttable/export/force_lcms2=FALSE \
     --conf plugins/lighttable/export/pixel_interpolator=lanczos3 \
     --conf plugins/lighttable/export/pixel_interpolator_warp=bicubic \
