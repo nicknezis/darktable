@@ -819,7 +819,8 @@ error:
 // process_opposed_cl() on the Slang kernels. Returns TRUE on success.
 // reads back the per work-group sums of highlights_chroma_sums(_linear) and
 // adds them up in double, as the CPU code does; only these come back, never
-// the image. The kernels run in 16x16 work groups.
+// the image. The kernels run in 16x16 work groups and write one sum per 8x8
+// quarter.
 static gboolean _chroma_sums_collect_slang(dt_slang_gpu_buffer_t *accu_buf,
                                            const size_t groups,
                                            double sums[3],
@@ -921,7 +922,7 @@ static gboolean process_opposed_slang(dt_iop_module_t *self,
     const int clear_width = 4096;
     const int clear_height = (mwords + clear_width - 1) / clear_width;
 
-    const size_t groups = (size_t)((iwidth + 15) / 16) * ((iheight + 15) / 16);
+    const size_t groups = (size_t)(2 * ((iwidth + 15) / 16)) * (2 * ((iheight + 15) / 16));
 
     dt_slang_gpu_buffer_t *inmask = dt_slang_gpu_buffer_new(sizeof(uint32_t) * mwords, NULL);
     dt_slang_gpu_buffer_t *outmask = dt_slang_gpu_buffer_new(sizeof(uint32_t) * mwords, NULL);
@@ -1052,7 +1053,7 @@ static gboolean _process_linear_opposed_slang(dt_iop_module_t *self,
     const int clear_width = 4096;
     const int clear_height = (mwords + clear_width - 1) / clear_width;
 
-    const size_t groups = (size_t)((width + 15) / 16) * ((height + 15) / 16);
+    const size_t groups = (size_t)(2 * ((width + 15) / 16)) * (2 * ((height + 15) / 16));
 
     dt_slang_gpu_buffer_t *inmask = dt_slang_gpu_buffer_new(sizeof(uint32_t) * mwords, NULL);
     dt_slang_gpu_buffer_t *outmask = dt_slang_gpu_buffer_new(sizeof(uint32_t) * mwords, NULL);
