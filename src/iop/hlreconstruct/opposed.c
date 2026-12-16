@@ -882,7 +882,7 @@ static gboolean process_opposed_slang(dt_iop_module_t *self,
   if(self->dev->gui_attached && g)
   {
     dt_iop_gui_enter_critical_section(self);
-    is_hashed = opphash == g->opphash;
+    is_hashed = opphash == g->opphash && !darktable.cldiff_stats;
     unclipped = !g->oppclipped;
     if(is_hashed)
     {
@@ -1025,7 +1025,7 @@ static gboolean _process_linear_opposed_slang(dt_iop_module_t *self,
   if(self->dev->gui_attached && g)
   {
     dt_iop_gui_enter_critical_section(self);
-    is_hashed = opphash == g->opphash;
+    is_hashed = opphash == g->opphash && !darktable.cldiff_stats;
     unclipped = !g->oppclipped;
     if(is_hashed)
     {
