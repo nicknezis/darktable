@@ -2673,10 +2673,21 @@ static int process_nlmeans_slang(dt_iop_module_t *self,
   // each pass adds the patches at q and -q, so of the row kj_index = 0 only
   // the half with ki_index <= 0 runs, and every patch counts once as in
   // nlmeans_denoise() and process_nlmeans_cl()
-  for(int kj_index = -K; kj_index <= 0 && !err; kj_index++)
+  const int total_patches = K * (2 * K + 1) + K + 1;
+  int done = 0;
+  gboolean aborted = FALSE;
+  for(int kj_index = -K; kj_index <= 0 && !err && !aborted; kj_index++)
   {
     for(int ki_index = -K; ki_index <= (kj_index < 0 ? K : 0) && !err; ki_index++)
     {
+      // see process_slang() in nlmeans.c for how this stops on a shutdown
+      if(dt_dev_piece_shutdown(piece, (total_patches - done) > 5))
+      {
+        aborted = TRUE;
+        break;
+      }
+      done++;
+
       // see process_nlmeans_cl() for the choice of offsets
       const int abs_kj = abs(kj_index);
       const int abs_ki = abs(ki_index);
@@ -2708,7 +2719,7 @@ static int process_nlmeans_slang(dt_iop_module_t *self,
                                        SLARG(width), SLARG(height), SLARG(q), SLARG(border), SLARG(symmetric));
     }
   }
-  if(err) goto error;
+  if(err || aborted) goto error;
 
   if(!d->use_new_vst)
     err = dt_slang_gpu_run_2d_args("denoiseprofile", "denoiseprofile_finish", width, height,
