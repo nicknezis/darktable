@@ -988,10 +988,12 @@ void highlights_opposed_linear(uint3 gid : SV_DispatchThreadID,
   out.write(int2(x, y), float4(oval[0], oval[1], oval[2], pixel.w));
 }
 
-// highlights_chroma_sums(_linear): per 16x16 work group, the
-// chrominance sums and counts of the unclipped photosites next to clipped
+// highlights_chroma_sums(_linear): per 8x8 quarter of a 16x16 work group,
+// the chrominance sums and counts of the unclipped photosites next to clipped
 // ones, and in .w of the counts the number of clipped ones. The host adds up
-// the groups in double.
+// the quarters in double. As in the OpenCL kernels, a float sum here never
+// covers more than 32 values of one channel; the quarters are written in the
+// order of an 8x8 grid over the image, so the host adds them in the same order.
 groupshared float4 chroma_sums[256];
 groupshared float4 chroma_cnts[256];
 
@@ -1003,25 +1005,28 @@ float4 _channel_value(int color, float val)
 void _chroma_sums_reduce(uint3 lid, uint3 grp, int width, float4 sum, float4 cnt,
                          RWStructuredBuffer<float4> accu)
 {
-  const int l = lid.y * 16 + lid.x;
-  chroma_sums[l] = sum;
-  chroma_cnts[l] = cnt;
+  const int qx = lid.x / 8;
+  const int qy = lid.y / 8;
+  const int q = (qy * 2 + qx) * 64;
+  const int l = (lid.y % 8) * 8 + lid.x % 8;
+  chroma_sums[q + l] = sum;
+  chroma_cnts[q + l] = cnt;
   GroupMemoryBarrierWithGroupSync();
-  for(int offset = 128; offset > 0; offset >>= 1)
+  for(int offset = 32; offset > 0; offset >>= 1)
   {
     if(l < offset)
     {
-      chroma_sums[l] += chroma_sums[l + offset];
-      chroma_cnts[l] += chroma_cnts[l + offset];
+      chroma_sums[q + l] += chroma_sums[q + l + offset];
+      chroma_cnts[q + l] += chroma_cnts[q + l + offset];
     }
     GroupMemoryBarrierWithGroupSync();
   }
 
   if(l == 0)
   {
-    const int m = grp.y * ((width + 15) / 16) + grp.x;
-    accu[2*m] = chroma_sums[0];
-    accu[2*m+1] = chroma_cnts[0];
+    const int m = (grp.y * 2 + qy) * (2 * ((width + 15) / 16)) + grp.x * 2 + qx;
+    accu[2*m] = chroma_sums[q];
+    accu[2*m+1] = chroma_cnts[q];
   }
 }
 
