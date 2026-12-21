@@ -2440,6 +2440,29 @@ static void _slang_diff_against_cpu(dt_dev_pixelpipe_t *pipe,
                                     const int ch_in,
                                     const int ch_out);
 
+// whether the images and buffers the Slang pools keep on a discrete GPU
+// must be freed for a module that runs on OpenCL: OpenCL's check whether the
+// module fits doesn't see them. Only when the memory outside the pools can't
+// hold the module, as the next Slang module has to allocate them all again.
+// Freeing them whenever a module handed over from Slang, such as at the end
+// of every darkroom run, made each run allocate its device memory anew
+static gboolean _slang_pools_crowd_opencl(const dt_develop_tiling_t *tiling,
+                                          const dt_iop_roi_t *roi_in,
+                                          const dt_iop_roi_t *roi_out,
+                                          const size_t in_bpp,
+                                          const size_t out_bpp)
+{
+  size_t available = 0;
+  int max_dim = 0;
+  dt_slang_gpu_memory_info(&available, &max_dim);
+  const size_t pooled = dt_slang_gpu_pooled_memory();
+  const size_t unpooled = available > pooled ? available - pooled : 0;
+  const float images = MAX(tiling->factor_cl, 1.0f);
+  const float needed = (float)MAX(in_bpp, out_bpp) * MAX(roi_in->width, roi_out->width)
+                       * MAX(roi_in->height, roi_out->height) * images + tiling->overhead;
+  return pooled && needed > (float)unpooled;
+}
+
 static int _pixelpipe_process_on_slang(dt_dev_pixelpipe_t *pipe,
                                        dt_develop_t *dev,
                                        void *input,
@@ -3593,11 +3616,7 @@ static gboolean _dev_pixelpipe_process_rec(dt_dev_pixelpipe_t *pipe,
     }
     else if(from_slang && !_slang_sync_host(pipe))
       return TRUE;
-    if(!on_slang)
-    {
-      _slang_release(pipe);
-      if(from_slang) dt_slang_gpu_release_pools();
-    }
+    if(!on_slang) _slang_release(pipe);
     // set for a module too large for the Slang device, which tiles there
     // only if OpenCL can't take it
     const gboolean slang_tiling = pipe->slang_tiling;
@@ -3627,6 +3646,11 @@ static gboolean _dev_pixelpipe_process_rec(dt_dev_pixelpipe_t *pipe,
         while allocating is not safe.
     */
     possible_cl = possible_cl && in_fits && out_fits;
+
+#ifdef HAVE_SLANG_GPU
+    if(possible_cl && _slang_pools_crowd_opencl(&tiling, &roi_in, roi_out, in_bpp, out_bpp))
+      dt_slang_gpu_release_pools();
+#endif
 
     /* At 100% zoom and above demosaicscale only cuts the visible window out of the
        full demosaiced image. If that image comes from the host cache, the device
