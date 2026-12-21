@@ -76,6 +76,7 @@ typedef struct dt_slang_metal_t
   NSUInteger max_image_dim;
   gboolean private_storage; // device images and buffers in private storage
   size_t pool_budget;       // bytes the image and buffer pools may keep together
+  gint64 last_commit;       // g_get_monotonic_time() of the last commit
   // host memory to free once its command buffer is done, as pairs of the
   // last command buffer committed before the free and an NSValue pointer
   __strong NSMutableArray<NSArray *> *deferred_free;
@@ -200,6 +201,7 @@ static gboolean _init_device(void)
   if(cap > 0) _mtl.pool_budget = MIN(_mtl.pool_budget, (size_t)cap << 20);
   dt_print(DT_DEBUG_SLANG, "[slang_gpu] modules may use %zu MB, pools keep up to %zu MB",
            limit >> 20, _mtl.pool_budget >> 20);
+  dt_slang_gpu_watch_idle(TRUE);
   return TRUE;
 }
 
@@ -223,6 +225,7 @@ gboolean dt_slang_gpu_enabled(void)
 
 void dt_slang_gpu_cleanup(void)
 {
+  dt_slang_gpu_watch_idle(FALSE);
   g_atomic_int_set(&_preload_stop, 1);
   if(_prepare_thread) g_thread_join(_prepare_thread);
   _prepare_thread = NULL;
@@ -666,6 +669,7 @@ static gboolean _check(const gboolean wait)
 static void _commit(id<MTLCommandBuffer> cb)
 {
   [cb commit];
+  _mtl.last_commit = g_get_monotonic_time();
   if(!_mtl.inflight) _mtl.inflight = [NSMutableArray array];
   [_mtl.inflight addObject:cb];
   _check(FALSE);
@@ -1073,6 +1077,34 @@ dt_slang_gpu_image_t *dt_slang_gpu_image_alias(const int width,
 // separate device heap that OpenCL would run out of
 void dt_slang_gpu_release_pools(void)
 {
+}
+
+static size_t _pooled_bytes(void);
+
+void dt_slang_gpu_release_idle_pools(const gint64 idle_us)
+{
+  // the GUI thread calls this, so it never waits for a pipe or the device
+  if(!g_mutex_trylock(&_mtl_lock)) return;
+  @autoreleasepool
+  {
+    if(_mtl.usable)
+    {
+      _check(FALSE);
+      const size_t pooled = _pooled_bytes();
+      if(pooled && _mtl.inflight.count == 0 && g_get_monotonic_time() - _mtl.last_commit >= idle_us)
+      {
+        // a command buffer still pending would keep its own references
+        [_mtl.images removeAllObjects];
+        [_mtl.buffers removeAllObjects];
+        g_mutex_lock(&_staging_lock);
+        [_mtl.staging removeAllObjects];
+        g_mutex_unlock(&_staging_lock);
+        dt_print(DT_DEBUG_SLANG, "[slang_gpu] idle, freed %zu MB of pooled images, buffers and staging buffers",
+                 pooled >> 20);
+      }
+    }
+  }
+  g_mutex_unlock(&_mtl_lock);
 }
 
 void dt_slang_gpu_wait(void)

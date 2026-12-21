@@ -47,6 +47,32 @@ void dt_slang_gpu_report_error(const char *what, const gboolean fatal)
   if(fatal) _stop();
 }
 
+// the pools save allocating the same images again in the next run, which
+// follows within a second between the exports of a batch or while a slider
+// moves in the darkroom. Held longer, they are device memory that OpenCL
+// would have given back, kept from other programs while darktable is idle
+#define DT_SLANG_GPU_IDLE_SECS 3
+
+static guint _idle_source = 0;
+
+static gboolean _release_idle_pools(gpointer user_data)
+{
+  dt_slang_gpu_release_idle_pools(DT_SLANG_GPU_IDLE_SECS * G_USEC_PER_SEC);
+  return G_SOURCE_CONTINUE;
+}
+
+void dt_slang_gpu_watch_idle(const gboolean watch)
+{
+  // darktable-cli exits after its exports, and runs no main loop to time them
+  if(watch && !_idle_source && darktable.gui)
+    _idle_source = g_timeout_add_seconds(1, _release_idle_pools, NULL);
+  else if(!watch && _idle_source)
+  {
+    g_source_remove(_idle_source);
+    _idle_source = 0;
+  }
+}
+
 int dt_slang_gpu_errors(void)
 {
   return g_atomic_int_get(&_errors);
