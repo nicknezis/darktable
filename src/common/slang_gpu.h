@@ -197,6 +197,14 @@ void dt_slang_gpu_free_align(void *mem);
 // own: OpenCL's check whether a module fits doesn't see them. Images still
 // in use by kernels are freed once those finish.
 void dt_slang_gpu_release_pools(void);
+// frees the pooled images, buffers and staging buffers once the device has
+// had no work for idle_us, so that an idle darkroom or a finished export
+// holds no more device memory than OpenCL would. Does nothing while another
+// thread holds the device. Called from a timer in the GUI
+void dt_slang_gpu_release_idle_pools(const gint64 idle_us);
+// starts, or with watch FALSE stops, the GUI timer that calls
+// dt_slang_gpu_release_idle_pools(), for the backends' setup and cleanup
+void dt_slang_gpu_watch_idle(const gboolean watch);
 
 // the device memory a module may use now, in bytes, counting the pooled
 // images and buffers that would be freed for it, and the largest image
