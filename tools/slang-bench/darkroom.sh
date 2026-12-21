@@ -1,14 +1,17 @@
 #!/bin/bash
 # darkroom timings of the bench edit: opens the raw in the darkroom, then
-# zooms to 100%, pans and zooms back to fit (darkroom.lua), CPU vs OpenCL
-# vs Slang, one darktable process per path. Needs darktable built with Lua.
+# zooms to 100%, pans and zooms back to fit, then at fit sets new values on
+# exposure, denoise strength and diffuse sharpness and undoes them
+# (darkroom.lua), CPU vs OpenCL vs Slang, one darktable process per path.
+# Needs darktable built with Lua.
 #
 # usage: darkroom.sh <darktable checkout with build/, or darktable.app> [PANS=8]
 # writes results to ./darkroom-results/ (logs, summary.md)
 # IMG and XMP as for bench.sh (XMP=heavy for heavy.xmp); WAIT_MS is how
 # long each step waits for the pipes (default 4000); WINDOW is the
 # window size in points (default 1600x1000); extra darktable arguments go
-# in BENCH_ARGS; PATHS picks the paths (default "cpu opencl slang"). On
+# in BENCH_ARGS; PATHS picks the paths (default "cpu opencl slang");
+# EDITS is the number of values per slider and of undos (default 4). On
 # Linux without a display it runs under xvfb-run.
 set -u
 export LC_ALL=C
@@ -36,11 +39,12 @@ case $XMP in */*|*.xmp) ;; *) XMP=$HERE/$XMP.xmp ;; esac
 [ -f "$XMP" ] || { echo "no such edit: $XMP" >&2; exit 1; }
 WAIT_MS=${WAIT_MS:-4000}
 WINDOW=${WINDOW:-1600x1000}
+EDITS=${EDITS:-4}
 EXT=${IMG##*.}
 OUT=$PWD/darkroom-results
 rm -rf "$OUT"; mkdir -p "$OUT"
 # the longest a run may take: every step waits WAIT_MS, plus startup
-LIMIT=$(( (6 + PANS) * WAIT_MS / 1000 + 120 ))
+LIMIT=$(( (9 + PANS + 4 * EDITS) * WAIT_MS / 1000 + 120 ))
 
 XRUN=()
 if [ "$(uname)" = Linux ] && [ -z "${DISPLAY:-}" ]; then
@@ -55,7 +59,7 @@ run() { # <name> [extra args]
   mkdir -p "$work"
   cp "$IMG" "$work/img.$EXT"
   cp "$XMP" "$work/img.$EXT.xmp"
-  BENCH_IMG=$work/img.$EXT BENCH_PANS=$PANS BENCH_WAIT_MS=$WAIT_MS \
+  BENCH_IMG=$work/img.$EXT BENCH_PANS=$PANS BENCH_WAIT_MS=$WAIT_MS BENCH_EDITS=$EDITS \
     ${XRUN[@]+"${XRUN[@]}"} "$DT" --configdir "$OUT/config-$name" --cachedir "$OUT/cache-$name" --library :memory: \
     --conf ui_last/window_w=${WINDOW%x*} --conf ui_last/window_h=${WINDOW#*x} \
     --conf ui_last/maximized=FALSE --conf ui_last/fullscreen=FALSE \
@@ -117,7 +121,7 @@ median() { sort -n | awk '{ v[NR] = $1 } END { if(NR) printf "%d", (NR % 2) ? v[
   fi
   echo "- image: $([ "$IMG" = "$DEFAULT_IMG" ] && echo mire1.cr2 || echo "a .$EXT raw")"
   echo "- edit: $(basename "$XMP")"
-  echo "- window: $WINDOW points; open, zoom 100%, $PANS pans, fit; ${WAIT_MS} ms per step"
+  echo "- window: $WINDOW points; open, zoom 100%, $PANS pans, fit, $EDITS values per slider, $EDITS undos; ${WAIT_MS} ms per step"
   [ -f "$OUT/slang.log" ] && echo "- slang device: $(grep -m1 -oE 'using (Vulkan|Metal) device .*' "$OUT/slang.log" | cut -d' ' -f2-)"
   [ -f "$OUT/opencl.log" ] && echo "- opencl devices: $(grep -E "^ +DEVICE: +[0-9]+: '" "$OUT/opencl.log" | sed -E "s/.*DEVICE: +[0-9]+: ('[^']*').*/\1/" | tr '\n' ' ')"
   echo
@@ -139,6 +143,22 @@ median() { sort -n | awk '{ v[NR] = $1 } END { if(NR) printf "%d", (NR % 2) ? v[
   echo
   echo "a '-' or missing pans mean no full pipe ended before the next step:"
   echo "it was cached (fit usually is) or still running (raise WAIT_MS)"
+  echo
+  echo "at fit, ms from a new slider value or an undo to the end of the full"
+  echo "pipe (median, and the number of steps whose pipe ended in time; '-'"
+  echo "where the edit doesn't enable the module)"
+  echo
+  echo "| path | exposure | denoise strength | diffuse sharpness | undo |"
+  echo "|---|---|---|---|---|"
+  for p in $PATHS; do
+    s=$(steps "$OUT/$p.log")
+    col() { # <step>: the median and the count
+      local v; v=$(echo "$s" | awk -v s="$1" '$1 == s && $2 == "full" { print $3 }')
+      [ -z "$v" ] && { echo "-"; return; }
+      echo "$(echo "$v" | median) ($(echo "$v" | wc -l | tr -d ' ')/$EDITS)"
+    }
+    echo "| $p | $(col exposure) | $(col denoise) | $(col diffuse) | $(col undo) |"
+  done
   echo
   for p in $PATHS; do
     echo "- tiled on $p: $(grep -oE "(fast tiling|\*tiled\*)[^[]*\[T?(full|preview)\] +[a-z0-9_]+" "$OUT/$p.log" | awk '{print $NF}' | sort | uniq -c | awk '{printf "%s(%s) ", $2, $1}')"
