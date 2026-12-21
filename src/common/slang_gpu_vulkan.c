@@ -90,6 +90,7 @@ typedef struct dt_slang_vulkan_t
   GQueue inflight;     // submitted batches, oldest first
   uint64_t submitted;  // serial of the last submitted batch
   uint64_t retired;    // serial of the last finished one
+  gint64 last_submit;  // g_get_monotonic_time() of the last submission
   GList *spare;        // finished batches, for reuse
   gboolean timestamps; // the queue can time kernels
   float timestamp_period; // ns per timestamp tick
@@ -406,6 +407,7 @@ static gboolean _init_device(void)
 
   _vk.kernels = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, _destroy_kernel);
   dt_print(DT_DEBUG_SLANG, "[slang_gpu] using Vulkan device %s", props.deviceName);
+  dt_slang_gpu_watch_idle(TRUE);
   return TRUE;
 }
 
@@ -1578,6 +1580,7 @@ static gboolean _batch_submit(dt_slang_batch_t *b, const gboolean wait)
     return FALSE;
   }
   b->serial = ++_vk.submitted;
+  _vk.last_submit = g_get_monotonic_time();
   g_queue_push_tail(&_vk.inflight, b);
   return wait ? _wait_all() : TRUE;
 }
@@ -1902,6 +1905,7 @@ static int _image_transfer(dt_slang_gpu_image_t *img, void *host, const gboolean
 
 void dt_slang_gpu_cleanup(void)
 {
+  dt_slang_gpu_watch_idle(FALSE);
   g_atomic_int_set(&_preload_stop, 1);
   if(_prepare_thread) g_thread_join(_prepare_thread);
   _prepare_thread = NULL;
@@ -2035,16 +2039,47 @@ dt_slang_gpu_image_t *dt_slang_gpu_image_alias(const int width,
   return NULL;
 }
 
-void dt_slang_gpu_release_pools(void)
+// moves the pooled images and buffers to the doomed ones, and frees those
+// no batch uses any more
+static void _release_pools(void)
 {
-  if(!_vk.usable || !_vk.discrete) return;
-  g_mutex_lock(&_vk_lock);
   _retire_finished();
   _vk.doomed_images = g_list_concat(_vk.doomed_images, _vk.images);
   _vk.doomed_buffers = g_list_concat(_vk.doomed_buffers, _vk.buffers);
   _vk.images = NULL;
   _vk.buffers = NULL;
   _free_doomed();
+}
+
+void dt_slang_gpu_release_pools(void)
+{
+  if(!_vk.usable || !_vk.discrete) return;
+  g_mutex_lock(&_vk_lock);
+  _release_pools();
+  g_mutex_unlock(&_vk_lock);
+}
+
+static VkDeviceSize _pooled_bytes(const gboolean staging);
+
+void dt_slang_gpu_release_idle_pools(const gint64 idle_us)
+{
+  // the GUI thread calls this, so it never waits for a pipe or the device
+  if(!g_mutex_trylock(&_vk_lock)) return;
+  if(_vk.usable && (_vk.images || _vk.buffers || _vk.staging))
+  {
+    _retire_finished();
+    if(g_queue_is_empty(&_vk.inflight) && g_get_monotonic_time() - _vk.last_submit >= idle_us)
+    {
+      const VkDeviceSize pooled = _pooled_bytes(FALSE);
+      const VkDeviceSize staged = _pooled_bytes(TRUE) - pooled;
+      _release_pools();
+      g_list_free_full(_vk.staging, (GDestroyNotify)_staging_destroy);
+      _vk.staging = NULL;
+      dt_print(DT_DEBUG_SLANG, "[slang_gpu] idle, freed %" PRIu64 " MB of pooled device memory"
+               " and %" PRIu64 " MB of staging buffers",
+               (uint64_t)(pooled >> 20), (uint64_t)(staged >> 20));
+    }
+  }
   g_mutex_unlock(&_vk_lock);
 }
 
