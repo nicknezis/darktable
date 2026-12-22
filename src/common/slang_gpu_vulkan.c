@@ -2051,15 +2051,17 @@ static void _release_pools(void)
   _free_doomed();
 }
 
+static VkDeviceSize _pooled_bytes(const gboolean staging);
+
 void dt_slang_gpu_release_pools(void)
 {
   if(!_vk.usable || !_vk.discrete) return;
   g_mutex_lock(&_vk_lock);
+  dt_print(DT_DEBUG_SLANG, "[slang_gpu] releasing %" PRIu64 " MB of pooled images and buffers for OpenCL",
+           (uint64_t)(_pooled_bytes(FALSE) >> 20));
   _release_pools();
   g_mutex_unlock(&_vk_lock);
 }
-
-static VkDeviceSize _pooled_bytes(const gboolean staging);
 
 void dt_slang_gpu_release_idle_pools(const gint64 idle_us)
 {

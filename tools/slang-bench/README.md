@@ -97,7 +97,9 @@ every device it found.
 
 `darkroom.sh` times the darkroom instead of exports. It opens the raw in
 darktable, zooms to 100%, pans 8 times to new parts of the image, and zooms
-back to fit, once per path. The steps are driven by `darkroom.lua`, so
+back to fit. At fit it then sets 4 new values each on exposure, denoise
+(profiled) strength and diffuse sharpness, where the edit enables those
+modules, and undoes the last 4 changes. It does this once per path. The steps are driven by `darkroom.lua`, so
 darktable must be built with Lua (`-DUSE_LUA=ON`). The run also needs a
 display; on Linux without one, it starts under `xvfb-run`.
 
@@ -107,7 +109,7 @@ IMG=/path/to/large.raw XMP=heavy bash <darktable>/tools/slang-bench/darkroom.sh 
 
 The results go to `darkroom-results/summary.md`. For each step, it lists
 the time until the full pipe finished, and for the 100% view the size the
-pipe rendered. Each step waits `WAIT_MS` (4000 by default). A pan whose
+pipe rendered. `EDITS` sets the number of values and undos. Each step waits `WAIT_MS` (4000 by default). A pan whose
 pipe hasn't finished by then doesn't count, so raise `WAIT_MS` on slow
 devices. `WINDOW` sets the window size (1600x1000 by default), and `PATHS`
 picks the paths.
