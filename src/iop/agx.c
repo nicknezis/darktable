@@ -1473,6 +1473,261 @@ static void _create_matrices(const primaries_params_t *params,
                      base_to_pipe_transposed);
 }
 
+// ---- prototype: across-pixel path ----
+// log2 of a positive, normal float; relative error below 1e-10
+static inline __attribute__((always_inline)) double _wide_log2(const float x)
+{
+  union float_int u;
+  u.f = x;
+  // mantissa in [sqrt(1/2), sqrt(2)[
+  const int32_t e = (u.k - 0x3f3504f3) >> 23;
+  u.k -= e * (1 << 23);
+  const double m = u.f;
+  const double s = (m - 1.0) / (m + 1.0);
+  const double s2 = s * s;
+  const double p = 2.8853900817779268
+    + s2 * (0.9617966939259756
+    + s2 * (0.5770780163555854
+    + s2 * (0.4121985831111324
+    + s2 * (0.32059889797532522
+    + s2 * 0.26230818925253883))));
+  return (double)e + s * p;
+}
+
+static inline __attribute__((always_inline)) float _wide_exp2(const double x)
+{
+  const double t = x < -126.0 ? -126.0 : (x > 127.0 ? 127.0 : x);
+  const int32_t k = (int32_t)(t + 126.5) - 126;
+  const double r = t - (double)k;
+  const double p = 1.0
+    + r * (0.69314718055994531
+    + r * (0.24022650695910071
+    + r * (0.055504108664821580
+    + r * (0.0096181291076284772
+    + r * (0.0013333558146428443
+    + r * (0.00015403530393381610
+    + r * 0.000015252733804059841))))));
+  union float_int u;
+  u.k = (k + 127) * (1 << 23);
+  return (float)p * u.f;
+}
+
+// x^y for x >= 0, y > 0
+static inline __attribute__((always_inline)) float _wide_pow(const float x, const float y)
+{
+  const float safe = x > 1e-37f ? x : 1.0f;
+  const float r = _wide_exp2((double)y * _wide_log2(safe));
+  return x > 1e-37f ? r : 0.0f;
+}
+
+#define BLK 64
+#define BLOOP DT_OMP_SIMD(aligned(r, g, b : 64)) for(int i = 0; i < BLK; i++)
+typedef struct wide_end_t { float in, off, pw, ipw, scale, add; } wide_end_t;
+
+static inline __attribute__((always_inline)) float _wide_hue(const float r, const float g, const float b,
+                              const float max, const float delta)
+{
+  const float d = 1.0f / (delta > 1e-6f ? delta : 1.0f);
+  const float h0 = (g - b) * d;
+  const float h1 = 2.0f + (b - r) * d;
+  const float h2 = 4.0f + (r - g) * d;
+  const float h = (r == max ? h0 : (g == max ? h1 : h2)) * (1.0f / 6.0f);
+  const float w = h < 0.0f ? h + 1.0f : h;
+  return (delta > 1e-6f && max > 1e-6f && w < 1.0f) ? w : 0.0f;
+}
+
+// one channel of HSV -> RGB, n = 0, 4, 2 for R, G, B
+static inline __attribute__((always_inline)) float _wide_hue_to_channel(const float hue, const float top,
+                                         const float chroma, const float n)
+{
+  const float a = hue * 6.0f + n;
+  const float b = a >= 6.0f ? a - 6.0f : a;
+  const float d = fabsf(b - 3.0f) - 1.0f;
+  const float t = d < 0.0f ? 0.0f : (d > 1.0f ? 1.0f : d);
+  return top - chroma * (1.0f - t);
+}
+
+#define W3(a, b) (a > b ? a : b)
+#define L3(a, b) (a < b ? a : b)
+#define SANE(v) (isnan(v) ? 0.f : CLAMPF(v, -1e6f, 1e6f))
+#define AI static inline __attribute__((always_inline)) void
+
+AI _blk_matrix(float *r, float *g, float *b, const dt_colormatrix_t m)
+{
+  const float m00 = m[0][0], m01 = m[0][1], m02 = m[0][2];
+  const float m10 = m[1][0], m11 = m[1][1], m12 = m[1][2];
+  const float m20 = m[2][0], m21 = m[2][1], m22 = m[2][2];
+  BLOOP
+  {
+    const float x = r[i], y = g[i], z = b[i];
+    r[i] = m00 * x + m10 * y + m20 * z;
+    g[i] = m01 * x + m11 * y + m21 * z;
+    b[i] = m02 * x + m12 * y + m22 * z;
+  }
+}
+
+AI _blk_compress(float *r, float *g, float *b)
+{
+  const float LR = 0.2658180370250449f, LG = 0.59846986045365f, LB = 0.1357121025213052f;
+  BLOOP
+  {
+    const float br = r[i], bg = g[i], bb = b[i];
+    const float mx = W3(W3(br, bg), bb), mn = L3(L3(br, bg), bb);
+    const float in_y = br * LR + bg * LG + bb * LB;
+    const float opp_y = (mx - br) * LR + (mx - bg) * LG + (mx - bb) * LB;
+    const float y_comp = (mx - mn) - opp_y + in_y;
+    const float off = mn < 0.f ? -mn : 0.f;
+    const float r1 = br + off, g1 = bg + off, b1 = bb + off;
+    const float mxo = mx + off;
+    const float opp_yo = (mxo - r1) * LR + (mxo - g1) * LG + (mxo - b1) * LB;
+    const float y_new = (mxo - (mn + off)) - opp_yo + (r1 * LR + g1 * LG + b1 * LB);
+    const float den = (y_new > y_comp && y_new > _epsilon) ? y_new : 1.f;
+    const float num = (y_new > y_comp && y_new > _epsilon) ? y_comp : 1.f;
+    const float ratio = num / den;
+    r[i] = ratio * r1; g[i] = ratio * g1; b[i] = ratio * b1;
+  }
+}
+
+AI _blk_curve(float *v, const tone_mapping_params_t *const p, const wide_end_t t, const wide_end_t s)
+{
+  const float inv = 1.0f / p->range_in_ev, bev = p->black_relative_ev;
+  const float slope = p->slope, icpt = p->intercept;
+  const float t0 = p->toe_transition_x, t1 = p->shoulder_transition_x;
+  const float lo = p->target_black, hi = p->target_white;
+  DT_OMP_SIMD(aligned(v : 64))
+  for(int i = 0; i < BLK; i++)
+  {
+    const float rel = v[i] / 0.18f;
+    const float ev = (float)_wide_log2(rel > _epsilon ? rel : _epsilon);
+    const float m = (ev - bev) * inv;
+    const float m0 = m < 0.0f ? 0.0f : m;
+    const float x = m0 > 1.0f ? 1.0f : m0;
+    // both ends: scale * z / (1 + z^p)^(1/p) + add, or for the fallback scale * z^p + add
+    const float zz = (x < t0 ? t.in : s.in) * x + (x < t0 ? t.off : s.off);
+    const float z = zz > 0.0f ? zz : 0.0f;
+    const float ipw = x < t0 ? t.ipw : s.ipw;
+    const float zp = _wide_pow(z, x < t0 ? t.pw : s.pw);
+    const float sig = z * _wide_exp2(-(double)ipw * _wide_log2(1.0f + zp));
+    const float shape = ipw == 0.0f ? zp : sig;
+    const float ends = (x < t0 ? t.scale : s.scale) * shape + (x < t0 ? t.add : s.add);
+    const float line = slope * x + icpt;
+    const float e1 = x > t1 ? ends : line;
+    const float y = x < t0 ? ends : e1;
+    const float y0 = y < lo ? lo : y;
+    v[i] = y0 > hi ? hi : y0;
+  }
+}
+
+AI _blk_pow(float *v, const float e)
+{
+  DT_OMP_SIMD(aligned(v : 64))
+  for(int i = 0; i < BLK; i++) v[i] = _wide_pow(v[i], e);
+}
+
+AI _blk_look(float *r, float *g, float *b, const tone_mapping_params_t *const p, const dt_colormatrix_t xyz)
+{
+  const float m = p->look_slope / (1.f + p->look_lift), a = p->look_lift * m;
+  const float pw = p->look_power, sat = p->look_saturation;
+  const float yr = xyz[0][1], yg = xyz[1][1], yb = xyz[2][1];
+  float *ch[3] = { r, g, b };
+  for(int c = 0; c < 3; c++)
+  {
+    float *v = ch[c];
+    DT_OMP_SIMD(aligned(v : 64))
+    for(int i = 0; i < BLK; i++)
+    {
+      const float x = m * v[i] + a;
+      const float q = _wide_pow(x, pw);
+      v[i] = x > 0.f ? q : x;
+    }
+  }
+  BLOOP
+  {
+    const float x = r[i], y = g[i], z = b[i];
+    const float luma = yr * x + yg * y + yb * z;
+    r[i] = luma + sat * (x - luma); g[i] = luma + sat * (y - luma); b[i] = luma + sat * (z - luma);
+  }
+}
+
+AI _blk_hue(const float *r, const float *g, const float *b, float *h)
+{
+  BLOOP
+  {
+    const float max = W3(W3(r[i], g[i]), b[i]), min = L3(L3(r[i], g[i]), b[i]);
+    h[i] = _wide_hue(r[i], g[i], b[i], max, max - min);
+  }
+}
+
+AI _blk_restore(float *r, float *g, float *b, const float *h0, const float mix)
+{
+  BLOOP
+  {
+    const float V = W3(W3(r[i], g[i]), b[i]), lo = L3(L3(r[i], g[i]), b[i]);
+    const float h1 = _wide_hue(r[i], g[i], b[i], V, V - lo);
+    const float C = V > 1e-6f ? (V - lo > 1e-6f ? V - lo : 0.f) : 0.f;
+    const float dh = h1 - h0[i];
+    const float up = dh > 0.5f ? 1.f : 0.f, dn = dh < -0.5f ? 1.f : 0.f;
+    const float h2 = mix * (dh - up + dn) + h0[i];
+    const float wd = h2 < 0.f ? 1.f : 0.f, wu = h2 >= 1.f ? 1.f : 0.f;
+    const float h3 = h2 + wd - wu;
+    r[i] = _wide_hue_to_channel(h3, V, C, 0.f);
+    g[i] = _wide_hue_to_channel(h3, V, C, 4.f);
+    b[i] = _wide_hue_to_channel(h3, V, C, 2.f);
+  }
+}
+
+__DT_CLONE_TARGETS__
+static void _process_wide(const float *const restrict in, float *const restrict out,
+                          const size_t npix, const tone_mapping_params_t *const p,
+                          const dt_colormatrix_t to_render, const dt_colormatrix_t to_base,
+                          const dt_colormatrix_t to_pipe, const dt_colormatrix_t to_xyz)
+{
+  wide_end_t t, s;
+  if(p->need_convex_toe)
+    t = (wide_end_t){ 1.f, 0.f, p->toe_fallback_power, 0.f, MAX(0.f, p->toe_fallback_coefficient), p->target_black };
+  else
+  {
+    const float k = p->slope / p->toe_scale;
+    t = (wide_end_t){ k, -k * p->toe_transition_x, p->toe_power, 1.f / p->toe_power, p->toe_scale, p->toe_transition_y };
+  }
+  if(p->need_concave_shoulder)
+    s = (wide_end_t){ -1.f, 1.f, p->shoulder_fallback_power, 0.f, -MAX(0.f, p->shoulder_fallback_coefficient), p->target_white };
+  else
+  {
+    const float k = p->slope / p->shoulder_scale;
+    s = (wide_end_t){ k, -k * p->shoulder_transition_x, p->shoulder_power, 1.f / p->shoulder_power, p->shoulder_scale, p->shoulder_transition_y };
+  }
+
+  DT_OMP_FOR(shared(to_render, to_base, to_pipe, to_xyz))
+  for(size_t k0 = 0; k0 < npix; k0 += BLK)
+  {
+    DT_ALIGNED_ARRAY float r[BLK], g[BLK], b[BLK], a[BLK], hue[BLK];
+    const int n = MIN((size_t)BLK, npix - k0);
+    const float *const pi = in + 4 * k0;
+    float *const po = out + 4 * k0;
+    if(n < BLK) for(int i = n; i < BLK; i++) r[i] = g[i] = b[i] = a[i] = 0.f;
+    DT_OMP_SIMD()
+    for(int i = 0; i < n; i++)
+    {
+      const float x = pi[4*i], y = pi[4*i+1], z = pi[4*i+2], w = pi[4*i+3];
+      r[i] = SANE(x); g[i] = SANE(y); b[i] = SANE(z); a[i] = SANE(w);
+    }
+    _blk_matrix(r, g, b, to_base);
+    _blk_compress(r, g, b);
+    _blk_matrix(r, g, b, to_render);
+    if(p->restore_hue) _blk_hue(r, g, b, hue);
+    _blk_curve(r, p, t, s); _blk_curve(g, p, t, s); _blk_curve(b, p, t, s);
+    if(p->look_tuned) _blk_look(r, g, b, p, to_xyz);
+    _blk_pow(r, p->curve_gamma); _blk_pow(g, p->curve_gamma); _blk_pow(b, p->curve_gamma);
+    if(p->restore_hue) _blk_restore(r, g, b, hue, 1.f - p->look_original_hue_mix_ratio);
+    _blk_matrix(r, g, b, to_pipe);
+    DT_OMP_SIMD()
+    for(int i = 0; i < n; i++)
+    { po[4*i] = r[i]; po[4*i+1] = g[i]; po[4*i+2] = b[i]; po[4*i+3] = a[i]; }
+  }
+}
+// ---- end prototype ----
+
 void process(dt_iop_module_t *self,
              dt_dev_pixelpipe_iop_t *piece,
              const void *const ivoid,
@@ -1524,6 +1779,15 @@ void process(dt_iop_module_t *self,
   const tone_mapping_params_t tone_mapping_params = d->params.target_white_from_output
     ? _pipe_tone_mapping_params(&d->params, piece->pipe->output_headroom)
     : d->tone_mapping_params;
+
+  if(!tone_mapping_params.hdr.enabled && !getenv("AGX_OLD"))
+  {
+    dt_colormatrix_t ident = { { 1.f, 0.f, 0.f, 0.f }, { 0.f, 1.f, 0.f, 0.f }, { 0.f, 0.f, 1.f, 0.f } };
+    _process_wide(in, out, n_pixels, &tone_mapping_params, base_to_rendering_transposed,
+                  base_working_same_profile ? ident : pipe_to_base_transposed,
+                  rendering_to_pipe_transposed, rendering_profile.matrix_in_transposed);
+    return;
+  }
 
   DT_OMP_FOR()
   for(size_t k = 0; k < 4 * n_pixels; k += 4)
