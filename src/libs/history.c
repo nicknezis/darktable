@@ -702,12 +702,10 @@ static gboolean _create_deleted_modules(GList **_iop_list, GList *history_list)
   return changed;
 }
 
-// undo or redo with the same instances: restores the swapped history in
-// memory, as a click in the history panel does. The pipes keep their nodes,
-// and so their caches and device data, instead of a rebuild, a history
-// write and two reloads that update every module's widgets twice. The
-// history reaches the database later, by the auto-save or when leaving the
-// darkroom
+// used for undo and redo when no module instance was added or removed.
+// It restores the history the same way a click in the history panel does,
+// which keeps the pipe caches and is much faster than rebuilding the pipes.
+// As after such a click, the database is updated later, not here
 static void _pop_undo_same_instances(dt_develop_t *dev,
                                      dt_undo_history_t *hist)
 {
