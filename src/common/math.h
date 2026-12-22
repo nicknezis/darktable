@@ -18,6 +18,7 @@
 
 #pragma once
 
+#include <float.h>
 #include <stddef.h>
 #include <math.h>
 #include <stdint.h>
@@ -435,6 +436,29 @@ union float_int {
   float f;
   int k;
 };
+
+// cube root for positive, normal x. Unlike cbrtf() it has no library call
+// or branch, so a loop over pixels using it can be vectorized. The result
+// is correctly rounded up to 3e38
+DT_OMP_DECLARE_SIMD()
+static inline float dt_cbrtf_positive(const float x)
+{
+  // dividing the bits by 3 divides the exponent by 3: good to about 5%
+  union float_int guess;
+  guess.f = x;
+  guess.k = guess.k / 3 + 709921077;
+
+  // one Halley step, written with the ratio as a*a*a + 2*x would overflow
+  const float a = guess.f;
+  const float r = x / (a * a * a);
+  // and another one in double precision to get the last bit right
+  const double b = a * ((1.0f + 2.0f * r) / (2.0f + r));
+  const double b3 = b * b * b;
+  const float root = b * ((b3 + 2.0 * x) / (2.0 * b3 + x));
+
+  // infinity stays infinity
+  return x <= FLT_MAX ? root : x;
+}
 
 /* _DARKTABLE_RELEASE allows some precision loss for performance making
    sure this matches OpenCL fast vs normal mode to keep differences small.

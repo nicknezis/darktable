@@ -1246,9 +1246,11 @@ add_library(lib_darktable SHARED ${DARKTABLE_BINDIR}/preferences_gen.h ${DARKTAB
 set_property(SOURCE "common/interpolation.c" APPEND PROPERTY
   COMPILE_OPTIONS -fno-fast-math -ffp-contract=off)
 # The pipeline's colorspace conversions must round like the OpenCL
-# kernels in colorspaces.cl, which do not contract to fma.
+# kernels in colorspaces.cl, which do not contract to fma. -fno-trapping-math
+# does not change a result, but without it GCC cannot vectorize a loop with
+# a condition in it.
 set_property(SOURCE "common/iop_profile.c" APPEND PROPERTY
-  COMPILE_OPTIONS -fno-fast-math -ffp-contract=off)
+  COMPILE_OPTIONS -fno-fast-math -ffp-contract=off -fno-trapping-math)
 
 set_property(SOURCE "develop/masks/detail.c" APPEND PROPERTY
   COMPILE_OPTIONS -fno-fast-math -ffp-contract=off)

@@ -342,12 +342,51 @@ static inline int _init_unbounded_coeffs(float *const lutr,
 }
 
 
-static inline void _transform_rgb_to_lab_matrix
+// the f() of dt_XYZ_to_Lab() without a library call, for loops over pixels
+DT_OMP_DECLARE_SIMD()
+static inline float _lab_f(const float x)
+{
+  const float epsilon = 216.0f / 24389.0f;
+  const float kappa = 24389.0f / 27.0f;
+  const float root = dt_cbrtf_positive(x > epsilon ? x : 1.0f);
+  return x > epsilon ? root : (kappa * x + 16.0f) * (1.0f / 116.0f);
+}
+
+// the parallel loop is only cloned when the function that contains it is
+__DT_CLONE_TARGETS__
+static void _transform_rgb_to_lab_matrix
   (const float *const image_in, float *const image_out,
    const int width, const int height,
    const dt_iop_order_iccprofile_info_t *const profile_info)
 {
   const size_t npixels = (size_t)width * height;
+
+  if(!profile_info->nonlinearlut
+     && !dt_colorspaces_hdr_transfer(profile_info->type))
+  {
+    // linear profile: nothing to decode. Work on one channel of many
+    // pixels instead of the channels of one pixel, that fills the SIMD
+    // registers whatever their width
+    dt_colormatrix_t matrix;
+    memcpy(matrix, profile_info->matrix_in, sizeof(matrix));
+    DT_OMP_FOR_SIMD(shared(matrix, d50_inv))
+    for(size_t k = 0; k < npixels; k++)
+    {
+      const float r = image_in[4*k+0];
+      const float g = image_in[4*k+1];
+      const float b = image_in[4*k+2];
+      const float alpha = image_in[4*k+3];
+      const float fx = _lab_f((matrix[0][0] * r + matrix[0][1] * g + matrix[0][2] * b) * d50_inv[0]);
+      const float fy = _lab_f((matrix[1][0] * r + matrix[1][1] * g + matrix[1][2] * b) * d50_inv[1]);
+      const float fz = _lab_f((matrix[2][0] * r + matrix[2][1] * g + matrix[2][2] * b) * d50_inv[2]);
+      image_out[4*k+0] = 116.0f * fy - 16.0f;
+      image_out[4*k+1] = 500.0f * (fx - fy);
+      image_out[4*k+2] = -200.0f * (fz - fy);
+      image_out[4*k+3] = alpha;
+    }
+    return;
+  }
+
   DT_OMP_FOR()
   for(size_t k = 0; k < npixels; k++)
   {
