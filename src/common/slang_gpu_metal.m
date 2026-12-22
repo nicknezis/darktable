@@ -199,8 +199,9 @@ static gboolean _init_device(void)
   _mtl.pool_budget = limit / 2;
   const int cap = dt_conf_get_int("slang_gpu_memory");
   if(cap > 0) _mtl.pool_budget = MIN(_mtl.pool_budget, (size_t)cap << 20);
-  dt_print(DT_DEBUG_SLANG, "[slang_gpu] modules may use %zu MB, pools keep up to %zu MB",
-           limit >> 20, _mtl.pool_budget >> 20);
+  dt_print(DT_DEBUG_SLANG, "[slang_gpu] modules may use %zu MB, pools keep up to %zu MB,"
+           " recommended working set %zu MB", limit >> 20, _mtl.pool_budget >> 20,
+           (size_t)_mtl.dev.recommendedMaxWorkingSetSize >> 20);
   dt_slang_gpu_watch_idle(TRUE);
   return TRUE;
 }
@@ -709,6 +710,41 @@ static size_t _image_bytes(DtSlangImage *img)
   return img->buffer ? img->buffer.length : img->texture.allocatedSize;
 }
 
+// drops the oldest pooled images, then buffers, when allocating size more
+// bytes would take the device past 3/4 of the working set macOS recommends,
+// as _make_room() does at Vulkan's heap budget. On a discrete GPU that is
+// all of its memory and counts only darktable, so at the full value the
+// driver already paged to system memory. Below the limit the pool stays
+// whole: evicting on every miss cost an M4 Pro 3-5% per export. A pending
+// command buffer keeps its own references to what is dropped
+static void _evict_for(const size_t size)
+{
+  const size_t used = _mtl.dev.currentAllocatedSize;
+  const size_t limit = _mtl.dev.recommendedMaxWorkingSetSize / 4 * 3;
+  if(used + size <= limit) return;
+  const size_t need = used + size - limit;
+  size_t dropped = 0;
+  while(dropped < need && _mtl.images.count)
+  {
+    dropped += _image_bytes(_mtl.images.lastObject);
+    [_mtl.images removeLastObject];
+  }
+  while(dropped < need && _mtl.buffers.count)
+  {
+    dropped += ((DtSlangBuffer *)_mtl.buffers.lastObject)->buffer.length;
+    [_mtl.buffers removeLastObject];
+  }
+}
+
+// a new image or buffer, for the logs: how often the pools miss and how much
+// the device then holds
+static void _log_new(const char *what, const size_t size)
+{
+  if(size >= (64u << 20))
+    dt_print(DT_DEBUG_PERF, "[slang_gpu] new %zu MB %s, %zu MB allocated on the device before it",
+             size >> 20, what, (size_t)_mtl.dev.currentAllocatedSize >> 20);
+}
+
 // the smallest pooled transfer buffer that holds size bytes, or a new one.
 // Allocating them per transfer would cost about as much as the copy.
 static id<MTLBuffer> _staging_get(const size_t size)
@@ -1023,11 +1059,19 @@ dt_slang_gpu_image_t *dt_slang_gpu_image_new(const int width,
     }
     else if(!img && _mtl.private_storage)
     {
+      const size_t bytes = (size_t)width * height * channels * sizeof(float);
+      _evict_for(bytes);
+      _log_new("image", bytes);
       img = _image_private(width, height, channels);
       if(img && host && !_upload(img, nil, host, img->pitch * height)) img = nil;
     }
     else if(!img)
+    {
+      const size_t bytes = (size_t)width * height * channels * sizeof(float);
+      _evict_for(bytes);
+      _log_new("image", bytes);
       img = _image_new(width, height, channels, host);
+    }
   }
   g_mutex_unlock(&_mtl_lock);
   if(!img) dt_print(DT_DEBUG_SLANG, "[slang_gpu] can't allocate a %dx%d device image", width, height);
@@ -1427,6 +1471,8 @@ static dt_slang_gpu_buffer_t *_buffer_new(const size_t size, const void *host, c
     }
     else if(!buf && size <= _mtl.dev.maxBufferLength && _mtl.private_storage)
     {
+      _evict_for(size);
+      _log_new("buffer", size);
       id<MTLBuffer> mb = [_mtl.dev newBufferWithLength:size options:MTLResourceStorageModePrivate];
       // private memory isn't guaranteed to start zeroed
       if(mb && (host ? _upload(nil, mb, host, size) : !zero || _clear(mb)))
@@ -1438,6 +1484,8 @@ static dt_slang_gpu_buffer_t *_buffer_new(const size_t size, const void *host, c
     }
     else if(!buf && size <= _mtl.dev.maxBufferLength)
     {
+      _evict_for(size);
+      _log_new("buffer", size);
       id<MTLBuffer> mb = host
         ? [_mtl.dev newBufferWithBytes:host length:size options:MTLResourceStorageModeShared]
         : [_mtl.dev newBufferWithLength:size options:MTLResourceStorageModeShared];
