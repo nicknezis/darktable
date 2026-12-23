@@ -1243,6 +1243,21 @@ endif(USE_XMLLINT)
 include_directories("${CMAKE_SOURCE_DIR}/data/kernels")
 
 add_library(lib_darktable SHARED ${DARKTABLE_BINDIR}/preferences_gen.h ${DARKTABLE_BINDIR}/version_gen.c ${SOURCES})
+if(CPU_LEVEL_MODULES AND NOT CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
+  message(FATAL_ERROR "CPU_LEVEL_MODULES needs an x86-64 CPU")
+endif()
+if(CPU_LEVEL_MODULES)
+  set_property(SOURCE "common/module.c" APPEND PROPERTY COMPILE_DEFINITIONS CPU_LEVEL_MODULES)
+  # shared pixel code that the AVX2 modules link in, instead of using the copy
+  # in lib_darktable. Only files without global state can be listed here
+  add_library(pixel_code_x86-64-v3 STATIC
+    common/bilateral.c common/dwt.c common/eaw.c common/gaussian.c
+    common/guided_filter.c common/heal.c common/locallaplacian.c
+    common/nlmeans_core.c)
+  target_compile_options(pixel_code_x86-64-v3 PRIVATE -march=x86-64-v3)
+  set_target_properties(pixel_code_x86-64-v3 PROPERTIES
+    C_VISIBILITY_PRESET hidden POSITION_INDEPENDENT_CODE ON)
+endif()
 set_property(SOURCE "common/interpolation.c" APPEND PROPERTY
   COMPILE_OPTIONS -fno-fast-math -ffp-contract=off)
 # The pipeline's colorspace conversions must round like the OpenCL
