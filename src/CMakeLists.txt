@@ -1254,7 +1254,14 @@ if(CPU_LEVEL_MODULES)
     common/bilateral.c common/dwt.c common/eaw.c common/gaussian.c
     common/guided_filter.c common/heal.c common/locallaplacian.c
     common/nlmeans_core.c)
-  target_compile_options(pixel_code_x86-64-v3 PRIVATE -march=x86-64-v3)
+  set(CPU_LEVEL_FLAGS -march=x86-64-v3)
+  if(WIN32 AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    # Windows aligns the stack to 16 bytes only. GCC without the fix for
+    # PR54412 still emits aligned 32 byte moves there, which crash. Unaligned
+    # moves cost nothing on a CPU with AVX2
+    list(APPEND CPU_LEVEL_FLAGS -Wa,-muse-unaligned-vector-move)
+  endif()
+  target_compile_options(pixel_code_x86-64-v3 PRIVATE ${CPU_LEVEL_FLAGS})
   set_target_properties(pixel_code_x86-64-v3 PROPERTIES
     C_VISIBILITY_PRESET hidden POSITION_INDEPENDENT_CODE ON)
 endif()
