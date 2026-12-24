@@ -24,14 +24,12 @@
 #include "common/file_location.h"
 #include "common/module.h"
 
-// folder with the modules built for this CPU, NULL to use the baseline ones
-static const char *_cpu_level(void)
+const char *dt_module_cpu_level(void)
 {
 #ifdef CPU_LEVEL_MODULES
   // lets testers compare the two sets of modules of one package
   if(!g_strcmp0(g_getenv("DARKTABLE_CPU_LEVEL"), "baseline"))
     return NULL;
-  __builtin_cpu_init();
   if(__builtin_cpu_supports("x86-64-v3"))
     return "x86-64-v3";
 #endif
@@ -53,7 +51,7 @@ GList *dt_module_load_modules(const char *subdir,
   g_strlcat(plugindir, subdir, sizeof(plugindir));
   GDir *dir = g_dir_open(plugindir, 0, NULL);
   if(!dir) return NULL;
-  const char *level = _cpu_level();
+  const char *level = dt_module_cpu_level();
   gchar *level_dir = level ? g_build_filename(plugindir, level, NULL) : NULL;
   const int name_offset = strlen(SHARED_MODULE_PREFIX),
             name_end = strlen(SHARED_MODULE_PREFIX) + strlen(SHARED_MODULE_SUFFIX);

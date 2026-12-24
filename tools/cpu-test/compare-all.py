@@ -26,6 +26,8 @@ def export(image, xmp, level):
     log = (r.stdout + r.stderr).decode(errors="replace")
     if ("x86-64-v3" in log) != (level == "avx2"):
         return None, "wrong modules loaded"
+    if (" sse2 avx2 " in log) != (level == "avx2"):
+        return None, "wrong header"
     if r.returncode or not os.path.exists(out):
         return None, f"exit code {r.returncode:#x}"
     return cv2.imread(out, cv2.IMREAD_UNCHANGED).astype(np.float32) / 257.0, None
