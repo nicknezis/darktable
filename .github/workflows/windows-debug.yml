@@ -1,4 +1,4 @@
-name: Windows debug
+name: Windows debug memory
 on:
   push:
     branches: [cpu-level-modules-debug]
@@ -6,35 +6,16 @@ permissions:
   contents: read
   actions: read
 jobs:
-  crash:
+  mem:
     runs-on: windows-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        n: [1, 2, 3, 4, 5, 6]
-    defaults:
-      run:
-        shell: msys2 {0}
     steps:
-      - uses: msys2/setup-msys2@v2
-        with:
-          msystem: UCRT64
-          install: git mingw-w64-ucrt-x86_64-gdb
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           name: darktable-avx2-test
           path: package
           run-id: 51477506387
           github-token: ${{ github.token }}
-      - run: |
-          set +e
-          grep -m1 "model name" /proc/cpuinfo
-          git clone -q --depth 1 https://github.com/darktable-org/darktable-tests tests
-          export DARKTABLE_CPU_LEVEL=baseline
-          A="--width 2048 --height 2048 --hq true --apply-custom-presets false --core --disable-opencl --library :memory: --configdir cfg --cachedir cache -d control --conf plugins/imageio/format/png/bpp=16 --conf resourcelevel=reference"
-          X=$(ls tests/0164*/*.xmp)
-          for t in 0158-coloreq-no-guided-filter 0164-demosaic-amaze-vng4 0164-demosaic-amaze-vng4 0164-demosaic-amaze-vng4 0164-demosaic-amaze-vng4; do
-            rm -f o.png; package/bin/darktable-cli.exe tests/images/mire1.cr2 tests/$t/*.xmp o.png $A > log.txt 2>&1; echo "RUN $t exit $? $(ls o.png 2>/dev/null)"
-          done
-          for i in 1 2 3; do rm -f o.png
-          gdb -q -batch -ex run -ex bt -ex "info registers" -ex "x/8i \$pc-12" --args package/bin/darktable-cli.exe tests/images/mire1.cr2 $X o.png $A -d pipe 2>&1 | grep -v "^\[New\|^\[Thread" | tail -70; done
+      - run: git clone -q --depth 1 https://github.com/darktable-org/darktable-tests tests
+      - run: pip install -q numpy opencv-python-headless
+      - run: python tools/cpu-test/mem.py
