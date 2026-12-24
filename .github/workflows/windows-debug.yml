@@ -32,3 +32,25 @@ jobs:
           X=$(ls tests/0164*/*.xmp)
           for i in 1 2 3; do rm -f o.png
           gdb -q -batch -ex run -ex bt -ex "info registers" -ex "x/8i \$pc-12" -ex "info sharedlibrary demosaic" --args package/bin/darktable-cli.exe tests/images/mire1.cr2 $X o.png --width 2048 --height 2048 --hq true $A -d pipe -d perf 2>&1 | grep -v "^\[New\|^\[Thread" | tail -90; done
+  images:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: darktable-avx2-test
+          path: package
+          run-id: 51477506387
+          github-token: ${{ github.token }}
+      - run: |
+          git clone -q --depth 1 https://github.com/darktable-org/darktable-tests tests
+          mkdir out
+          for i in 1 2 3; do for l in baseline avx2; do
+            DARKTABLE_CPU_LEVEL=$l package/bin/darktable-cli.exe tests/images/mire1.cr2 tests/0103*/*.xmp out/$l-$i.png --width 2048 --height 2048 --hq true --core --disable-opencl --library :memory: --configdir cfg --cachedir cache --conf resourcelevel=reference -d perf -d pipe > out/$l-$i.txt 2>&1; md5sum out/$l-$i.png
+          done; done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: images-0103
+          path: out
