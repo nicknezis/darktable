@@ -1262,6 +1262,11 @@ if(CPU_LEVEL_MODULES)
     list(APPEND CPU_LEVEL_FLAGS -Wa,-muse-unaligned-vector-move)
   endif()
   target_compile_options(pixel_code_x86-64-v3 PRIVATE ${CPU_LEVEL_FLAGS})
+  if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    # sorting the channels into 32 byte vectors costs GCC more than they gain
+    set_property(SOURCE "common/nlmeans_core.c" APPEND PROPERTY
+      COMPILE_OPTIONS -mprefer-vector-width=128)
+  endif()
   set_target_properties(pixel_code_x86-64-v3 PROPERTIES
     C_VISIBILITY_PRESET hidden POSITION_INDEPENDENT_CODE ON)
 endif()
