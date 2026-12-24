@@ -215,7 +215,7 @@ if(CPU_LEVEL_MODULES)
         set_property(TARGET ${_lib}_${_level} PROPERTY ${_prop} ${_value})
       endif()
     endforeach()
-    target_compile_options(${_lib}_${_level} PRIVATE -march=${_level})
+    target_compile_options(${_lib}_${_level} PRIVATE ${CPU_LEVEL_FLAGS})
     # listed first, so that it wins over lib_darktable
     set_property(TARGET ${_lib}_${_level} PROPERTY
       LINK_LIBRARIES pixel_code_${_level} "$<TARGET_PROPERTY:${_lib},LINK_LIBRARIES>")
@@ -226,6 +226,9 @@ if(CPU_LEVEL_MODULES)
     install(TARGETS ${_lib}_${_level}
             DESTINATION ${CMAKE_INSTALL_LIBDIR}/darktable/plugins/${_level}
             COMPONENT DTApplication)
+    if(WIN32)
+      _detach_debuginfo(${_lib}_${_level} ${CMAKE_INSTALL_LIBDIR}/darktable/plugins/${_level})
+    endif()
   endforeach()
 endif()
 
