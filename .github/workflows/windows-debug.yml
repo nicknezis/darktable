@@ -8,6 +8,10 @@ permissions:
 jobs:
   crash:
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6, 7, 8]
     defaults:
       run:
         shell: msys2 {0}
@@ -23,34 +27,13 @@ jobs:
           run-id: 51477506387
           github-token: ${{ github.token }}
       - run: |
+          grep -m1 "model name" /proc/cpuinfo
           git clone -q --depth 1 https://github.com/darktable-org/darktable-tests tests
           export DARKTABLE_CPU_LEVEL=baseline
-          A="--core --disable-opencl --library :memory: --configdir cfg --cachedir cache"
-          for t in 0164-demosaic-amaze-vng4 0163-demosaic-rcd-vng4 0047-demosaic-amaze; do for i in 1 2 3 4; do
-            rm -f o.png; package/bin/darktable-cli.exe tests/images/mire1.cr2 tests/$t/*.xmp o.png --width 2048 --height 2048 --hq true $A > log.txt 2>&1; echo "$t run $i: exit $? $(ls o.png 2>/dev/null)"
-          done; done
+          A="--width 2048 --height 2048 --hq true --apply-custom-presets false --core --disable-opencl --library :memory: --configdir cfg --cachedir cache -d control --conf plugins/imageio/format/png/bpp=16 --conf resourcelevel=reference"
           X=$(ls tests/0164*/*.xmp)
+          for t in 0158-coloreq-no-guided-filter 0164-demosaic-amaze-vng4 0164-demosaic-amaze-vng4 0164-demosaic-amaze-vng4 0163-demosaic-rcd-vng4 0164-demosaic-amaze-vng4 0164-demosaic-amaze-vng4 0164-demosaic-amaze-vng4; do
+            rm -f o.png; package/bin/darktable-cli.exe tests/images/mire1.cr2 tests/$t/*.xmp o.png $A > log.txt 2>&1; echo "RUN $t exit $? $(ls o.png 2>/dev/null)"
+          done
           for i in 1 2 3; do rm -f o.png
-          gdb -q -batch -ex run -ex bt -ex "info registers" -ex "x/8i \$pc-12" -ex "info sharedlibrary demosaic" --args package/bin/darktable-cli.exe tests/images/mire1.cr2 $X o.png --width 2048 --height 2048 --hq true $A -d pipe -d perf 2>&1 | grep -v "^\[New\|^\[Thread" | tail -90; done
-  images:
-    runs-on: windows-latest
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: darktable-avx2-test
-          path: package
-          run-id: 51477506387
-          github-token: ${{ github.token }}
-      - run: |
-          git clone -q --depth 1 https://github.com/darktable-org/darktable-tests tests
-          mkdir out
-          for i in 1 2 3; do for l in baseline avx2; do
-            DARKTABLE_CPU_LEVEL=$l package/bin/darktable-cli.exe tests/images/mire1.cr2 tests/0103*/*.xmp out/$l-$i.png --width 2048 --height 2048 --hq true --core --disable-opencl --library :memory: --configdir cfg --cachedir cache --conf resourcelevel=reference -d perf -d pipe > out/$l-$i.txt 2>&1; md5sum out/$l-$i.png
-          done; done
-      - uses: actions/upload-artifact@v7
-        with:
-          name: images-0103
-          path: out
+          gdb -q -batch -ex run -ex bt -ex "info registers" -ex "x/8i \$pc-12" --args package/bin/darktable-cli.exe tests/images/mire1.cr2 $X o.png $A -d pipe 2>&1 | grep -v "^\[New\|^\[Thread" | tail -70; done
