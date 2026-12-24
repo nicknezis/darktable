@@ -1,0 +1,41 @@
+name: Publish Windows AVX2 test package
+on:
+  push:
+    branches: [cpu-level-modules-debug]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: windows-avx2-test-2026-12-24
+      SHA: a779f7ef
+      RUN: 51485096769
+    steps:
+      - run: |
+          set -e
+          D=darktable-avx2-test
+          gh run download $RUN -R $GITHUB_REPOSITORY -n darktable-avx2-test -D $D
+          ls $D; ls $D/lib/darktable/plugins/x86-64-v3 | wc -l
+          test -f $D/cpu-test.cmd && test -f $D/README.txt && test -f $D/cpu-test/mire1.cr2 && test -f $D/bin/darktable-cli.exe
+          Z=darktable-windows-avx2-test-2026-12-24.zip
+          zip -q -9 -r $Z $D
+          sha256sum $Z; ls -l $Z
+          FULL=$(gh api repos/$GITHUB_REPOSITORY/commits/$SHA --jq .sha)
+          cat > notes.md <<'N'
+          Experimental darktable build for 64 bit Windows, for testing only. This is not an official darktable release.
+
+          It contains the processing modules twice, once for every 64 bit PC and once for CPUs with AVX2, and picks the right set at startup.
+
+          1. Unpack the zip file to a folder of its own. It needs no installation and uses its own settings and library.
+          2. Double-click `cpu-test.cmd`. It exports a test photo with and without the AVX2 modules and compares times and images. That takes a few minutes.
+          3. Post the text from `cpu-test-result.txt`. It contains the CPU name, the memory size, the Windows version and the results.
+
+          Please don't use it for your real work. To remove it, delete the folder. The build is not signed, so Windows will probably warn about it.
+
+          Built by GitHub Actions from the branch `cpu-level-modules-test`. The code and the test script were written with AI assistance.
+          N
+          gh release create $TAG $Z -R $GITHUB_REPOSITORY --target $FULL --prerelease --latest=false --title "Windows test build with AVX2 modules (2026-12-24)" --notes-file notes.md
+          gh release view $TAG -R $GITHUB_REPOSITORY --json url,isPrerelease,isDraft,assets
