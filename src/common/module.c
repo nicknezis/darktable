@@ -28,6 +28,9 @@
 static const char *_cpu_level(void)
 {
 #ifdef CPU_LEVEL_MODULES
+  // lets testers compare the two sets of modules of one package
+  if(!g_strcmp0(g_getenv("DARKTABLE_CPU_LEVEL"), "baseline"))
+    return NULL;
   __builtin_cpu_init();
   if(__builtin_cpu_supports("x86-64-v3"))
     return "x86-64-v3";
