@@ -1,0 +1,34 @@
+name: Windows debug
+on:
+  push:
+    branches: [cpu-level-modules-debug]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  crash:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: git mingw-w64-ucrt-x86_64-gdb
+      - uses: actions/download-artifact@v8
+        with:
+          name: darktable-avx2-test
+          path: package
+          run-id: 51477506387
+          github-token: ${{ github.token }}
+      - run: |
+          git clone -q --depth 1 https://github.com/darktable-org/darktable-tests tests
+          export DARKTABLE_CPU_LEVEL=baseline
+          A="--core --disable-opencl --library :memory: --configdir cfg --cachedir cache"
+          for t in 0164-demosaic-amaze-vng4 0163-demosaic-rcd-vng4 0047-demosaic-amaze; do for i in 1 2 3 4; do
+            rm -f o.png; package/bin/darktable-cli.exe tests/images/mire1.cr2 tests/$t/*.xmp o.png --width 2048 --height 2048 --hq true $A > log.txt 2>&1; echo "$t run $i: exit $? $(ls o.png 2>/dev/null)"
+          done; done
+          X=$(ls tests/0164*/*.xmp)
+          for i in 1 2 3; do rm -f o.png
+          gdb -q -batch -ex run -ex bt -ex "info registers" -ex "x/8i \$pc-12" -ex "info sharedlibrary demosaic" --args package/bin/darktable-cli.exe tests/images/mire1.cr2 $X o.png --width 2048 --height 2048 --hq true $A -d pipe -d perf 2>&1 | grep -v "^\[New\|^\[Thread" | tail -90; done
