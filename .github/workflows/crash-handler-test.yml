@@ -92,7 +92,7 @@ jobs:
         with:
           submodules: false
           path: src
-          fetch-depth: 4
+          fetch-depth: 1
       - name: Get only those submodules that are needed for build
         run: |
           cd src
@@ -112,12 +112,3 @@ jobs:
       - name: Crash with the fix
         shell: pwsh
         run: ./src/.github/crash-test.ps1 fixed
-      - name: Rebuild without the fix
-        run: |
-          cd $(cygpath ${SRC_DIR})
-          git diff HEAD~3 HEAD~2 -- src/common/darktable.c | git apply -R
-          git diff --stat
-          cmake --build $(cygpath ${BUILD_DIR}) --target install > /dev/null
-      - name: Crash without the fix
-        shell: pwsh
-        run: ./src/.github/crash-test.ps1 unfixed

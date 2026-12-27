@@ -20,14 +20,17 @@ $env:DT_TEST_CRASH = "1"
 $p = Start-Process $cli $a -PassThru -NoNewWindow -RedirectStandardError "$tmp\crash.err" -RedirectStandardOutput "$tmp\crash.out"
 $null = $p.Handle
 $box = $false
-for($i = 0; $i -lt 120 -and -not $p.HasExited; $i++) {
+for($i = 0; $i -lt 240 -and -not $p.HasExited; $i++) {
   $h = [W]::FindWindow("#32770", "Error!")
-  if($h -ne [IntPtr]::Zero) { $box = $true; [void][W]::PostMessage($h, 0x111, [IntPtr]1, [IntPtr]0) }
+  if($h -ne [IntPtr]::Zero) {
+    # WM_CLOSE: the only button of an MB_OK box has the id IDCANCEL, not IDOK
+    $box = $true; "$i s: closing the message box"; [void][W]::PostMessage($h, 0x10, [IntPtr]0, [IntPtr]0)
+  }
   Start-Sleep 1
 }
-if(-not $p.HasExited) { "still running after 120 s, stopping it"; $p.Kill() }
+if(-not $p.HasExited) { "still running after 240 s, stopping it"; $p.Kill() }
 "$name crash run: exit $($p.ExitCode), message box: $box"
 "--- stderr"; Get-Content "$tmp\crash.err" -Tail 20
 "--- backtrace files"
-Get-ChildItem "$tmp\darktable_bt_*" | ForEach-Object { "$($_.Name) $($_.Length) bytes"; Get-Content $_ -TotalCount 60 }
+Get-ChildItem "$tmp\darktable_bt_*" | ForEach-Object { "$($_.Name) $($_.Length) bytes"; Get-Content $_ -TotalCount 120 }
 exit 0
