@@ -628,6 +628,9 @@ int main(int argc, char *arg[])
     exit(1);
   }
 
+  // TEST ONLY: provoke an access violation after the init
+  if(g_getenv("DT_TEST_CRASH")) *(volatile int *)NULL = 1;
+
   // When --library was provided, use the DB history; otherwise keep XMP override mode.
   darktable.prefer_library_history = (library != NULL);
 
