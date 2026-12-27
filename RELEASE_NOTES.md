@@ -75,6 +75,9 @@ changes (where available).
 
 - Fixed missing `darktable-mcp` executable in the macOS bundle.
 
+- Fixed the missing crash backtrace on Windows. A crash closed
+  darktable without the message that says where the backtrace file is.
+
 ## Lua
 
 ### API Version
