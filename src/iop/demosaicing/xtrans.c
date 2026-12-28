@@ -2023,6 +2023,10 @@ static gboolean process_markesteijn_slang(dt_dev_pixelpipe_iop_t *piece,
   if(!process_vng_slang(dev_in, dev_out, xtrans, width, height, 9u, pad_tile + 2, TRUE))
     return FALSE;
 
+  // no interior is left for markesteijn, keep the VNG data as the CPU does
+  if(width <= pad_tile * 2 || height <= pad_tile * 2)
+    return TRUE;
+
   static const short orth[12] = { 1, 0, 0, 1, -1, 0, 0, -1, 1, 0, 0, 1 },
                      patt[2][16] = { { 0, 1, 0, -1, 2, 0, -1, 0, 1, 1, 1, -1, 0, 0, 0, 0 },
                                      { 0, 1, 0, -2, 1, 0, -2, 0, 1, 1, -2, -2, 1, -1, -1, 1 } };
