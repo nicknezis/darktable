@@ -736,10 +736,12 @@ static int make_tests(test_t *t)
   TEST("highlights_opposed_linear", "basic", "highlights_opposed_linear",
        IMG_IN("in", image_in), IMG_OUT("out"), INT("width", W), INT("height", H),
        FLOAT4("clips", 0.6f, 0.65f, 0.55f, 1.0f), FLOAT4("chroma", 0.05f, -0.02f, 0.03f, 0.0f));
-  // the opposed method's chroma sums: per 16x16 work group the sums and counts
-  // of the unclipped photosites next to clipped ones, reduced in local memory
+  // the opposed method's chroma sums: per 8x8 pixels the sums and counts of the
+  // unclipped photosites next to clipped ones. The Slang kernels reduce the
+  // quarters of a 16x16 group, so OpenCL gets a whole number of those too
   {
-    const int ngroups = ((W + 15) / 16) * ((H + 15) / 16);
+    const int clgw = (W + 15) / 16 * 16, clgh = (H + 15) / 16 * 16;
+    const int ngroups = (clgw / 8) * (clgh / 8);
     static const char *cs_labels[2] = { "highlights_chroma_sums rggb", "highlights_chroma_sums xtrans" };
     static const unsigned int cs_filters[2] = { 0x94949494u, 9u };
     for(int f = 0; f < 2; f++)
@@ -748,13 +750,18 @@ static int make_tests(test_t *t)
                INT("mwidth", mwidth), INT("mheight", mheight), INT("iwidth", W), INT("iheight", H),
                INT("filters", cs_filters[f]), BUFFER("xtrans", xtrans, sizeof(xtrans)),
                BUFFER("clips", hl_clips, sizeof(hl_clips)), BUFFER("correction", hl_correction, sizeof(hl_correction)),
-               BUFFER_OUT("accu", NULL, sizeof(float) * 8 * ngroups), LOCAL("sums", sizeof(float) * 4 * 256),
-               LOCAL("cnts", sizeof(float) * 4 * 256));
+               BUFFER_OUT("accu", NULL, sizeof(float) * 8 * ngroups), LOCAL("sums", sizeof(float) * 8 * 64));
     TEST_TOL("highlights_chroma_sums_linear", "basic", "highlights_chroma_sums_linear", 1e-5,
              IMG_IN("in", image_in), BUFFER("mask", mask_bytes, 3 * msize), INT("msize", msize),
              INT("mwidth", mwidth), INT("mheight", mheight), INT("width", W), INT("height", H),
              FLOAT4("clips", 0.6f, 0.65f, 0.55f, 1.0f), BUFFER_OUT("accu", NULL, sizeof(float) * 8 * ngroups),
-             LOCAL("sums", sizeof(float) * 4 * 256), LOCAL("cnts", sizeof(float) * 4 * 256));
+             LOCAL("sums", sizeof(float) * 8 * 64));
+    for(int k = n - 3; k < n; k++)
+    {
+      t[k].cllx = t[k].clly = 8;
+      t[k].clgw = clgw;
+      t[k].clgh = clgh;
+    }
   }
   // rotate pixels by about 45 degrees around a point inside the image, with
   // each of the four interpolators; part of the output falls outside the input.
