@@ -1100,28 +1100,39 @@ static int make_tests(test_t *t)
     markesteijn_hex(xtrans, allhex, sg);
     const size_t npix = (size_t)W * H;
     const size_t p4 = sizeof(float) * 4 * npix;
-    static float *mk_rgb[4], *mk_cfa, *mk_yuv, *mk_minmax;
+    static float *mk_rgb[4], *mk_cfa, *mk_aux, *mk_minmax;
     for(int c = 0; c < 4; c++)
     {
       mk_rgb[c] = malloc(p4);
       for(size_t k = 0; k < 4 * npix; k++) mk_rgb[c][k] = fmaxf(0.0f, image_in[k] * (0.9f + 0.2f * frand()));
     }
     mk_cfa = calloc(4 * npix, sizeof(float));
-    mk_yuv = calloc(4 * npix, sizeof(float));
+    mk_aux = calloc(4 * npix, sizeof(float));
     mk_minmax = malloc(sizeof(float) * 2 * npix);
     for(int y = 0; y < H; y++)
       for(int x = 0; x < W; x++)
       {
         const size_t k = (size_t)y * W + x;
         mk_cfa[4 * k + fcol(y, x, 9, xtrans)] = fmaxf(0.0f, image_raw[k]);
-        const float *p = mk_rgb[0] + 4 * k;
-        const float Y = 0.2627f * p[0] + 0.6780f * p[1] + 0.0593f * p[2];
-        mk_yuv[4 * k] = Y;
-        mk_yuv[4 * k + 1] = (p[2] - Y) * 0.56433f;
-        mk_yuv[4 * k + 2] = (p[0] - Y) * 0.67815f;
         const float g = mk_rgb[0][4 * k + 1];
         mk_minmax[2 * k] = g - 0.1f * frand();
         mk_minmax[2 * k + 1] = g + 0.1f * frand();
+      }
+    // what direction 2 of markesteijn_solitary_green leaves for direction 3
+    for(int y = sg[1] + 6; y < H - 6; y += 3)
+      for(int x = sg[0] + 6; x < W - 6; x += 3)
+      {
+        const size_t k = 4 * ((size_t)y * W + x);
+        const float *p = mk_rgb[2] + k;
+        int h = fcol(y, x + 1, 9, xtrans);
+        for(int c = 1; c <= 2; c++, h ^= 2)
+        {
+          const float *pp = p + 4 * c, *pm = p - 4 * c;
+          const float g = 2.0f * p[1] - pp[1] - pm[1];
+          const float e = pp[1] - pm[1] - pp[h] + pm[h];
+          mk_aux[k + h] = g + pp[h] + pm[h];
+          mk_aux[k + 3] += e * e + g * g;
+        }
       }
 #define MK_HEX BUFFER("allhex", allhex, sizeof(allhex))
 #define MK_XT BUFFER("xtrans", xtrans, sizeof(xtrans))
@@ -1139,19 +1150,21 @@ static int make_tests(test_t *t)
          INT("width", W), INT("height", H), INT("border", 3), CHAR2("sgreen", sg[0], sg[1]), MK_XT, MK_HEX,
          LOCAL("buffer", 4 * sizeof(float) * 28 * 28));
     t[n - 1].slang_kernel = "markesteijn_initial_green";
+    // OpenCL runs all six directions in one work item, the Slang kernel one per
+    // dispatch: compare the first, and the fourth, which picks between two
     for(int d = 0; d < 6; d += 3)
     {
       static const char *mk_labels[6] = { "markesteijn_solitary_green d0", 0, 0, "markesteijn_solitary_green d3" };
       const int i = d & 1 ? 0 : 1;
-      // the Slang work items cover only the solitary green pixels
+      const arg_t first = d ? (arg_t)BUFFER("rgb_0", mk_rgb[0], p4) : (arg_t)BUFFER_OUT("rgb", mk_rgb[0], p4);
+      const arg_t third = d ? (arg_t)BUFFER_OUT("rgb", mk_rgb[2], p4) : (arg_t)BUFFER("rgb_2", mk_rgb[2], p4);
+      // the work items cover only the solitary green pixels
       TEST_GRID(mk_labels[d], "demosaic_markesteijn", "markesteijn_solitary_green", 0.0,
                 (W - sg[0] + 2) / 3, (H - sg[1] + 2) / 3,
-                BUFFER_OUT("rgb", mk_rgb[0], p4), BUFFER_OUT("aux", mk_rgb[1], p4), INT("width", W),
-                INT("height", H), INT("border", 5), INT("d", d), CHAR2("dir", i, i ^ 1),
-                INT("hcomp", d & 1 ? 2 : 0), CHAR2("sgreen", sg[0], sg[1]), MK_XT,
-                LOCAL("buffer", 4 * sizeof(float) * 20 * 20));
-      t[n - 1].clgw = W;
-      t[n - 1].clgh = H;
+                first, BUFFER("rgb_1", mk_rgb[1], p4), third, BUFFER("rgb_3", mk_rgb[3], p4),
+                SLANG_BUFFER("aux", mk_aux, p4), INT("width", W), INT("height", H), INT("border", 6),
+                SLANG_INT("d", d), { .kind = ARG_CHAR2, .name = "dir", .iv = { i, i ^ 1 }, .slang_only = 1 },
+                SLANG_INT("hcomp", d & 1 ? 2 : 0), CHAR2("sgreen", sg[0], sg[1]), MK_XT);
     }
     TEST("markesteijn_recalculate_green", "demosaic_markesteijn", "markesteijn_recalculate_green",
          BUFFER_OUT("rgb_0", mk_rgb[0], p4), BUFFER_OUT("rgb_1", mk_rgb[1], p4), BUFFER_OUT("rgb_2", mk_rgb[2], p4),
@@ -1172,13 +1185,11 @@ static int make_tests(test_t *t)
            BUFFER_OUT("rgb", mk_rgb[d / 2], p4), INT("width", W), INT("height", H), INT("border", 8), INT("d", d),
            CHAR2("sgreen", sg[0], sg[1]), MK_XT, MK_HEX, LOCAL("buffer", 4 * sizeof(float) * 20 * 20));
     }
-    // OpenCL differentiates the converted buffer, the Slang kernel converts as it reads
     for(int d = 0; d < 8; d += 5)
     {
       static const char *mk_labels[8] = { "markesteijn_differentiate d0", 0, 0, 0, 0, "markesteijn_differentiate d5" };
       TEST(mk_labels[d], "demosaic_markesteijn", "markesteijn_differentiate",
-           BUFFER("yuv", mk_yuv, p4), SLANG_BUFFER("rgb", mk_rgb[0], p4),
-           BUFFER_OUT("drv", NULL, sizeof(float) * npix), INT("width", W),
+           BUFFER("rgb", mk_rgb[0], p4), BUFFER_OUT("drv", NULL, sizeof(float) * npix), INT("width", W),
            INT("height", H), INT("border", 8), INT("d", d), LOCAL("buffer", 4 * sizeof(float) * 18 * 18));
     }
 #undef MK_HEX
