@@ -449,8 +449,7 @@ void markesteijn_interpolate_twoxtwo(uint3 gid : SV_DispatchThreadID,
   rgb[glidx] = out;
 }
 
-// convert to perceptual YPbPr colorspace and differentiate in direction d,
-// which OpenCL does in two kernels through a yuv buffer
+// convert to perceptual YPbPr colorspace and differentiate in direction d
 [shader("compute")]
 [numthreads(16, 16, 1)]
 void markesteijn_differentiate(uint3 gid : SV_DispatchThreadID,
