@@ -102,6 +102,9 @@ changes (where available).
 - Fixed a crash when opening and selecting the shortcut menu, performing
   a reloading of input devices, and re-opening the shortcut menu again
 
+- Fixed OpenCL tiling using more GPU memory than allowed by the
+  resources setting when exporting large images.
+
 ## Lua
 
 ### API Version
