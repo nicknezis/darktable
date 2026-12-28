@@ -402,7 +402,7 @@ void vignette(uint3 gid : SV_DispatchThreadID,
 
     pixel.xyz = unbound != 0 ? pixel.xyz : clamp(pixel, float4(0.0f), float4(1.0f)).xyz;
 
-    const float mv = (pixel.x + pixel.y + pixel.z) / 3.0f;
+    const float mv = (pixel.x + pixel.y + pixel.z) * DT_ONE_THIRD;
     const float wss = weight * saturation;
 
     pixel.xyz = (pixel - (mv - pixel) * wss).xyz;
