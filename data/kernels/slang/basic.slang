@@ -1215,32 +1215,16 @@ void mask_clip(uint3 gid : SV_DispatchThreadID,
 [numthreads(16, 16, 1)]
 void flip(uint3 gid : SV_DispatchThreadID,
           uniform ImageIn in, uniform ImageOut out,
-          uniform int width, uniform int height, uniform int owidth, uniform int oheight,
-          uniform int orientation)
+          uniform int owidth, uniform int oheight, uniform int iwidth, uniform int iheight,
+          uniform int swap, uniform int bx, uniform int sx, uniform int by, uniform int sy)
 {
-  const int x = gid.x;
-  const int y = gid.y;
-  if(x >= width || y >= height) return;
+  const int i = gid.x;
+  const int j = gid.y;
+  if(i >= owidth || j >= oheight) return;
 
-  // ORIENTATION_FLIP_X = 2
-  int ox = (orientation & 2) != 0 ? width - x - 1 : x;
-
-  // ORIENTATION_FLIP_Y = 1
-  int oy = (orientation & 1) != 0 ? height - y - 1 : y;
-
-  // ORIENTATION_SWAP_XY = 4
-  if((orientation & 4) != 0)
-  {
-    const int tmp = ox;
-    ox = oy;
-    oy = tmp;
-  }
-
-  if(ox >= 0 && oy >= 0 && ox < owidth && oy < oheight)
-  {
-    const float4 pixel = in.readpixel(x, y);
-    out.write(int2(ox, oy), pixel);
-  }
+  const int x = clamp(bx + sx * (swap != 0 ? j : i), 0, iwidth - 1);
+  const int y = clamp(by + sy * (swap != 0 ? i : j), 0, iheight - 1);
+  out.write(int2(i, j), in.Areadpixel(x, y));
 }
 
 int BL(int row, int col)
