@@ -974,8 +974,10 @@ static int _dwt_wavelet_decompose_slang(dwt_params_slang_t *const p, _dwt_layer_
   for(unsigned int lev = 0; lev < p->scales && bcontinue && !err; lev++)
   {
     const unsigned int lpass = (1 - (lev & 1));
-    const int vscale = MIN(1 << lev, height - 1);
-    const int hscale = MIN(1 << lev, width - 1);
+    // the step is in full-resolution pixels, see dwt_decompose_layer()
+    const int scale = (int)((1 << lev) * p->preview_scale);
+    const int vscale = MIN(scale, height - 1);
+    const int hscale = MIN(scale, width - 1);
 
     // coarse goes to buffer[lpass], the details replace buffer[hpass]
     err = dt_slang_gpu_run_2d_args("dwt", "dwt_decompose_vert", width, height,
