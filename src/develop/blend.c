@@ -2514,7 +2514,6 @@ gboolean dt_develop_blend_process_slang(dt_iop_module_t *self,
   const dt_develop_blend_params_t *const d = piece->blendop_data;
   const dt_develop_mask_mode_t mask_mode = d->mask_mode;
 
-  const int ch = piece->colors;
   const int owidth = roi_out->width;
   const int oheight = roi_out->height;
   const size_t obuffsize = (size_t)owidth * oheight;
@@ -2553,7 +2552,7 @@ gboolean dt_develop_blend_process_slang(dt_iop_module_t *self,
   switch(blend_csp)
   {
     case DEVELOP_BLEND_CS_RAW:
-      kernel = ch == 1 ? "blendop_RAW" : "blendop_RAW4";
+      kernel = "blendop_RAW";
       kernel_mask = "blendop_mask_RAW";
       break;
     case DEVELOP_BLEND_CS_RGB_DISPLAY:
