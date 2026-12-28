@@ -3808,25 +3808,7 @@ gboolean process_slang(dt_iop_module_t *self,
   // evaluations, as process_cl() does
   if(self->dev->gui_attached && g && dt_pipe_is_preview(piece->pipe))
   {
-    dt_boundingbox_t points = { 0.0f,
-                                0.0f,
-                                (float)piece->buf_in.width,
-                                (float)piece->buf_in.height };
-
-    const float ivec[2] = { points[2] - points[0], points[3] - points[1] };
-    const float ivecl = dt_fast_hypotf(ivec[0], ivec[1]);
-
-    dt_dev_distort_backtransform_plus(self->dev, self->dev->preview_pipe, self->iop_order,
-                                      DT_DEV_TRANSFORM_DIR_FORW_EXCL, points, 2);
-
-    const float ovec[2] = { points[2] - points[0], points[3] - points[1] };
-    const float ovecl = dt_fast_hypotf(ovec[0], ovec[1]);
-
-    const float alpha =
-      acosf(CLAMP((ivec[0] * ovec[0] + ivec[1] * ovec[1]) / (ivecl * ovecl), -1.0f, 1.0f));
-    const int isflipped =
-      fabsf(fmodf(alpha + M_PI_F, M_PI_F) - M_PI_2f) < M_PI_4f;
-
+    const gboolean isflipped = _is_portrait(piece);
     const dt_hash_t hash = dt_dev_hash_plus(self->dev, self->dev->preview_pipe,
                                            self->iop_order, DT_DEV_TRANSFORM_DIR_BACK_EXCL);
 
