@@ -461,10 +461,18 @@ gboolean process_slang(dt_iop_module_t *self,
   const int height = roi_in->height;
   const int owidth = roi_out->width;
   const int oheight = roi_out->height;
-  const int orientation = data->orientation;
-  return !dt_slang_gpu_run_2d_args("basic", "flip", width, height,
-    SLIMG_DEV(dev_in), SLIMG_DEV(dev_out), SLARG(width), SLARG(height), SLARG(owidth), SLARG(oheight),
-    SLARG(orientation));
+
+  _flip_axis_t ax, ay;
+  _axis(piece, data->orientation, roi_out, TRUE, &ax);
+  _axis(piece, data->orientation, roi_out, FALSE, &ay);
+
+  const int swap = (data->orientation & ORIENTATION_SWAP_XY) != 0;
+  const int bx = ax.b - roi_in->x;
+  const int by = ay.b - roi_in->y;
+  return !dt_slang_gpu_run_2d_args("basic", "flip", owidth, oheight,
+    SLIMG_DEV(dev_in), SLIMG_DEV(dev_out),
+    SLARG(owidth), SLARG(oheight), SLARG(width), SLARG(height),
+    SLARG(swap), SLARG(bx), SLARG(ax.s), SLARG(by), SLARG(ay.s));
 }
 #endif
 

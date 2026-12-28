@@ -1426,12 +1426,15 @@ static int make_tests(test_t *t)
     for(int k = 0; k < 4; k++)
     {
       const int o = fl_orientation[k], swap = o & 4;
+      const int mx = o & 2, my = o & 1;
       snprintf(fl_labels[k], sizeof(fl_labels[k]), "flip %d", o);
-      TEST(fl_labels[k], "basic", "flip",
-           IMG_IN("in", image_in),
-           { .kind = ARG_IMAGE_OUT, .name = "out", .w = swap ? H : W, .h = swap ? W : H, .channels = 4 },
-           INT("width", W), INT("height", H), INT("owidth", swap ? H : W), INT("oheight", swap ? W : H),
-           INT("orientation", o));
+      // the axis sits one pixel past the edge, so the input edge is read twice
+      TEST_GRID(fl_labels[k], "basic", "flip", 0.0, swap ? H : W, swap ? W : H,
+                IMG_IN("in", image_in),
+                { .kind = ARG_IMAGE_OUT, .name = "out", .w = swap ? H : W, .h = swap ? W : H, .channels = 4 },
+                INT("owidth", swap ? H : W), INT("oheight", swap ? W : H), INT("iwidth", W), INT("iheight", H),
+                INT("swap", swap ? 1 : 0), INT("bx", mx ? W : 0), INT("sx", mx ? -1 : 1),
+                INT("by", my ? H : 0), INT("sy", my ? -1 : 1));
     }
   }
 
