@@ -63,11 +63,23 @@ float grain_uniform(uint s)
   return float(grain_hash(s) & 0xffffffu) / float(0x1000000);
 }
 
+float grain_irwin_hall4(uint s)
+{
+  return grain_uniform(s) + grain_uniform(s * 2654435761u + 1u) + grain_uniform(s * 2246822519u + 2u)
+         + grain_uniform(s * 3266489917u + 3u);
+}
+
 float grain_normal(uint s)
 {
-  const float u = grain_uniform(s) + grain_uniform(s * 2654435761u + 1u) + grain_uniform(s * 2246822519u + 2u)
-                  + grain_uniform(s * 3266489917u + 3u);
-  return (u - 2.0f) * 1.7320508f;
+  return (grain_irwin_hall4(s) - 2.0f) * 1.7320508f;
+}
+
+float grain_irwin_hall4_cdf(float s)
+{
+  const float x = min(s, 4.0f - s);
+  const float b = max(x - 1.0f, 0.0f);
+  const float lo = (x * x * x * x - 4.0f * (b * b * b * b)) * (1.0f / 24.0f);
+  return s > 2.0f ? 1.0f - lo : lo;
 }
 
 uint grain_pixel_seed(uint xi, uint yi, uint chan, uint salt)
@@ -135,19 +147,24 @@ float grain_log2f(float x)
 float grain_poisson(float lam, uint seed)
 {
   if(lam <= 0.0f) return 0.0f;
+  const float s = grain_irwin_hall4(seed);
   if(lam < GRAIN_POISSON_EXACT_MAX)
   {
-    const float limit = grain_exp_neg(lam);
-    float prod = 1.0f;
+    const float u = grain_irwin_hall4_cdf(s);
+    float p = grain_exp_neg(lam);
+    float cdf = p;
     int k = 0;
-    do
+    while(u > cdf)
     {
-      prod *= grain_uniform(seed + uint(k) * 0x9e3779b9u);
+      p *= fp32_div(lam, float(k + 1));
+      const float next = cdf + p;
+      if(next == cdf) break;
+      cdf = next;
       k++;
-    } while(prod > limit && k < 64);
-    return float(k - 1);
+    }
+    return float(k);
   }
-  return fma(dt_sqrt_refined(lam), grain_normal(seed), lam);
+  return fma(dt_sqrt_refined(lam), (s - 2.0f) * 1.7320508f, lam);
 }
 
 float grain_layer_particle(float density, float dmax, float npart, float unif, uint seed)
