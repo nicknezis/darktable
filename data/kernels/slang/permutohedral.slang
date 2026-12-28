@@ -421,7 +421,7 @@ void permutohedral_slice(uint3 gid : SV_DispatchThreadID,
     const int e = _find(k, slots, keys, capacity, entries);
     if(e >= 0) col += w[r] * _value(values, e);
   }
-  out.write(int2(x, y), float4(col.xyz / col.w, 1.0f));
+  out.write(int2(x, y), float4(fp32_div(col.x, col.w), fp32_div(col.y, col.w), fp32_div(col.z, col.w), 1.0f));
 }
 
 // the direct stamp of process() for radii up to MAX_DIRECT_STAMP_RADIUS:
@@ -459,7 +459,7 @@ void bilateral_direct(uint3 gid : SV_DispatchThreadID,
       sumw += pix_weight;
     }
   }
-  out.write(int2(x, y), res / sumw);
+  out.write(int2(x, y), fp32_div_4(res, float4(sumw)));
 }
 
 // clang-format off

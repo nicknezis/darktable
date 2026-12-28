@@ -143,7 +143,7 @@ void toneequal_luminance_mask(uint3 gid : SV_DispatchThreadID,
     case TONEEQ_MEAN:
     default:
       // mean(RGB) is the intensity
-      lum = fp32_div(exposure_boost * (pixel.x + pixel.y + pixel.z), 3.0f);
+      lum = exposure_boost * ((pixel.x + pixel.y + pixel.z) * DT_ONE_THIRD);
       break;
   }
 
@@ -244,6 +244,13 @@ void toneequal_quantize(uint3 gid : SV_DispatchThreadID,
     out[k] = clamp(dtcl_exp2(floor(dtcl_log2(value) / sampling) * sampling), clip_min, clip_max);
 }
 
+vector<float, N> _box_mean<let N : int>(vector<float, N> sum, int hits)
+{
+  vector<float, N> mean;
+  for(int c = 0; c < N; c++) mean[c] = fp32_div(sum[c], float(hits));
+  return mean;
+}
+
 // separable box average over a window of size 2*radius + 1, mirroring
 // dt_box_mean() from common/box_filters.cc. The window is clipped at the
 // image borders and the average is taken over the samples actually seen,
@@ -268,19 +275,19 @@ void _box_mean_line<let N : int>(StructuredBuffer<vector<float, N>> in,
   {
     sum += in[base + (i + radius) * stride];
     hits++;
-    out[base + i * stride] = sum / float(hits);
+    out[base + i * stride] = _box_mean<N>(sum, hits);
   }
 
   // if radius > length/2 we can neither add nor remove values
   for(; i <= radius && i < length; i++)
-    out[base + i * stride] = sum / float(hits);
+    out[base + i * stride] = _box_mean<N>(sum, hits);
 
   // the bulk of the line
   for(; i + radius < length; i++)
   {
     sum -= in[base + (i - radius - 1) * stride];
     sum += in[base + (i + radius) * stride];
-    out[base + i * stride] = sum / float(hits);
+    out[base + i * stride] = _box_mean<N>(sum, hits);
   }
 
   // the end of the line, no more values to add to the average
@@ -288,7 +295,7 @@ void _box_mean_line<let N : int>(StructuredBuffer<vector<float, N>> in,
   {
     sum -= in[base + (i - radius - 1) * stride];
     hits--;
-    out[base + i * stride] = sum / float(hits);
+    out[base + i * stride] = _box_mean<N>(sum, hits);
   }
 }
 

@@ -53,7 +53,7 @@ void eaw_decompose(uint3 gid : SV_DispatchThreadID,
       sum += w * px;
       wgt += w;
     }
-  sum /= wgt;
+  sum = fp32_div_4(sum, wgt);
   sum.w = pixel.w;
 
   detail.write(int2(x, y), pixel - sum);

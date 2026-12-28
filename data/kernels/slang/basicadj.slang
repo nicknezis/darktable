@@ -118,7 +118,7 @@ void basicadj(uint3 gid : SV_DispatchThreadID,
   // saturation
   if(process_saturation_vibrance != 0)
   {
-    const float average = (pixel.x + pixel.y + pixel.z) / 3;
+    const float average = (pixel.x + pixel.y + pixel.z) * DT_ONE_THIRD;
     // rgb only, as process() does: the OpenCL kernel also counts the alpha channel
     const float delta = length(pixel.xyz - average);
     const float P = vibrance * (1 - dtcl_pow(delta, abs(vibrance)));
