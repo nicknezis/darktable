@@ -1529,11 +1529,11 @@ static int make_tests(test_t *t)
                                     0x29, (int)(0x80000000u | 0x18), (int)(0x80000000u | 0x0B) };
     enum { NMODES = sizeof(bl_modes) / sizeof(bl_modes[0]) };
     static const struct { const char *kernel; int ch; int kind; } bl_kernels[] = {
-      { "blendop_Lab", 4, 0 }, { "blendop_RAW", 1, 1 }, { "blendop_RAW4", 4, 2 },
+      { "blendop_Lab", 4, 0 }, { "blendop_RAW", 1, 1 },
       { "blendop_rgb_hsl", 4, 2 }, { "blendop_rgb_jzczhz", 4, 2 },
     };
-    static char bl_labels[5 * NMODES][64];
-    for(int b = 0; b < 5; b++)
+    static char bl_labels[4 * NMODES][64];
+    for(int b = 0; b < 4; b++)
       for(int m = 0; m < NMODES; m++)
       {
         const int kind = bl_kernels[b].kind;

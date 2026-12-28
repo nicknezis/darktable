@@ -2653,7 +2653,11 @@ static int _pixelpipe_process_on_slang(dt_dev_pixelpipe_t *pipe,
   // a blended module writes its own output to a separate image, which the
   // blend then mixes with the input into dev_out. dev_out is allocated after
   // the module ran, so that the module's own buffers are back in the pools
-  const gboolean blending = _piece_wants_blending(piece);
+  // raw blending needs raw data: dt_develop_blend_process() leaves the output
+  // of highlights on an RGB image alone too
+  const dt_develop_blend_params_t *const blendop = piece->blendop_data;
+  const gboolean blending = _piece_wants_blending(piece)
+    && (blendop->blend_cst != DEVELOP_BLEND_CS_RAW || piece->colors == 1);
   dt_slang_gpu_image_t *dev_module = !dev_in ? NULL
     : blending ? dt_slang_gpu_image_new(roi_out->width, roi_out->height, ch_out, NULL)
                : _slang_output_image(roi_out, ch_out, *output);

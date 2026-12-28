@@ -691,8 +691,7 @@ void blendop_Lab(uint3 gid : SV_DispatchThreadID,
   out.write(int2(x, y), o);
 }
 
-// the raw blend modes, for one channel or four: the opacity is the same for
-// each channel
+// the raw blend modes
 vector<float, N> _blend_raw<let N : int>(vector<float, N> a, vector<float, N> b, float opacity, uint mode)
 {
   const vector<float, N> vmin = vector<float, N>(0.0f);
@@ -836,30 +835,6 @@ void blendop_RAW(uint3 gid : SV_DispatchThreadID,
 
   const float1 o = _blend_raw<1>(float1(a), float1(b), opacity, mode);
   out.write(int2(x, y), float4(o.x));
-}
-
-[shader("compute")]
-[numthreads(16, 16, 1)]
-void blendop_RAW4(uint3 gid : SV_DispatchThreadID,
-                  uniform ImageIn in_a, uniform ImageIn in_b, uniform ImageIn mask, uniform ImageOut out,
-                  uniform int width, uniform int height,
-                  uniform int blend_mode, uniform float blend_parameter, uniform int2 offs, uniform int mask_display)
-{
-  const int x = gid.x;
-  const int y = gid.y;
-  // blend_parameter and mask_display are unused, as in OpenCL, but Metal drops parameters nothing reads
-  if(width < 0) out.write(int2(0), float4(blend_parameter + float(mask_display)));
-  if(x >= width || y >= height) return;
-
-  const uint mode = uint(blend_mode);
-  const float4 pa = in_a.readpixel(x + offs.x, y + offs.y);
-  const float4 pb = in_b.Areadpixel(x, y);
-  const bool reverse = (mode & DEVELOP_BLEND_REVERSE) == DEVELOP_BLEND_REVERSE;
-  const float4 a = reverse ? pb : pa;
-  const float4 b = reverse ? pa : pb;
-  const float opacity = mask.Areadsingle(x, y);
-
-  out.write(int2(x, y), _blend_raw<4>(a, b, opacity, mode));
 }
 
 [shader("compute")]
