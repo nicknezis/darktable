@@ -2038,7 +2038,8 @@ static void _slang_tile_size(dt_iop_module_t *self,
   size_t available = 0;
   int max_dim = 0;
   dt_slang_gpu_memory_info(&available, &max_dim);
-  const float factor = fmaxf(tiling->factor_cl - 1.0f, 1.0f);
+  // factor_cl includes the input and output of the tile
+  const float factor = fmaxf(tiling->factor_cl, 1.0f);
   // a unified memory device reports most of the host's RAM as available,
   // and each tile is held on the host and on the device next to the pipe's
   // full-size buffers: tiles that large pushed a 24 GB Mac into swap
