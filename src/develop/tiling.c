@@ -1226,7 +1226,8 @@ static int _default_process_tiling_cl_ptp(dt_iop_module_t *self,
   if(tiling.maxbuf_cl < 0.0f) tiling.maxbuf_cl = tiling.maxbuf;
 
   const float available = (float)dt_opencl_get_device_available(devid);
-  const float factor = fmaxf(tiling.factor_cl -1.0f, 1.0f);
+  // factor_cl includes the input and output of the tile
+  const float factor = fmaxf(tiling.factor_cl, 1.0f);
   const float singlebuffer = fmaxf((available - tiling.overhead) / factor, 0.0f);
   const float maxbuf = fmaxf(tiling.maxbuf_cl, 1.0f);
   int width = MIN(roi_in->width, darktable.opencl->dev[devid].max_image_width);
@@ -1474,7 +1475,8 @@ static int _default_process_tiling_cl_roi(dt_iop_module_t *self,
   if(tiling.maxbuf_cl < 0) tiling.maxbuf_cl = tiling.maxbuf;
 
   const float available = (float)dt_opencl_get_device_available(devid);
-  const float factor = fmaxf(tiling.factor_cl - 1.0f, 1.0f);
+  // factor_cl includes the input and output of the tile
+  const float factor = fmaxf(tiling.factor_cl, 1.0f);
   const float singlebuffer = fmaxf((available - tiling.overhead) / factor, 0.0f);
   const float maxbuf = fmaxf(tiling.maxbuf_cl, 1.0f);
 
@@ -2036,7 +2038,8 @@ static void _slang_tile_size(dt_iop_module_t *self,
   size_t available = 0;
   int max_dim = 0;
   dt_slang_gpu_memory_info(&available, &max_dim);
-  const float factor = fmaxf(tiling->factor_cl - 1.0f, 1.0f);
+  // factor_cl includes the input and output of the tile
+  const float factor = fmaxf(tiling->factor_cl, 1.0f);
   // a unified memory device reports most of the host's RAM as available,
   // and each tile is held on the host and on the device next to the pipe's
   // full-size buffers: tiles that large pushed a 24 GB Mac into swap
