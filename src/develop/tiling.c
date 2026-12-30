@@ -1994,12 +1994,17 @@ int process_tiling_slang_fast(dt_dev_pixelpipe_iop_t *piece,
   const size_t per_line = (size_t)MAX(ibpp, obpp) * width * MAX(tiling->factor_cl, 1.0f);
   // every strip has the same height, so the last one starts earlier: the
   // modules size their kernels from the roi, not from the images
-  const int strip = MIN(_align_down((int)MIN(avail / per_line, (size_t)INT_MAX), align), height);
+  int strip = MIN(_align_down((int)MIN(avail / per_line, (size_t)INT_MAX), align), height);
   const int valid = strip - 2 * border;
   if(valid < 1) return 1;
 
   // the first and the last strip end at the image, where they need no overlap
   const int strips = strip >= height ? 1 : (height - 2 * border + valid - 1) / valid;
+  // the smallest strips covering the image in as many steps: the tallest ones
+  // repeat rows in the last strip, see process_tiling_cl_fast()
+  if(strips > 1)
+    strip = MIN(strip, _align_up((height - 2 * border + strips - 1) / strips + 2 * border, align));
+
   dt_print_pipe(DT_DEBUG_PIPE | DT_DEBUG_TILING,
                 "  *fast tiled* slang", pipe, module, DT_DEVICE_NONE, roi, NULL,
                 "%d strips of %d rows, overlap=%d, avail=%zuMB",
