@@ -1800,10 +1800,15 @@ static int _prefilter_chromaticity_slang(dt_slang_gpu_buffer_t *UV,
     err = !ds_a || !ds_b
        || dt_slang_gpu_run_2d_args("colorequal", "prepare_prefilter", ds_width, ds_height,
                                    SLBUF_DEV(ds_UV), SLBUF_DEV(covariance), SLBUF_DEV(ds_a), SLBUF_DEV(ds_b),
-                                   SLARG(eps), SLARG(ds_width), SLARG(ds_height))
-       || dt_gaussian_mean_blur_slang(ds_a, ds_width, ds_height, 4, gsigma)
-       || dt_gaussian_mean_blur_slang(ds_b, ds_width, ds_height, 2, gsigma);
+                                   SLARG(eps), SLARG(ds_width), SLARG(ds_height));
   }
+  // free as early as _prefilter_chromaticity_cl(), as factor_cl counts on it:
+  // the blurs need two buffers of the size of their input
+  dt_slang_gpu_buffer_free(covariance);
+  if(resized) dt_slang_gpu_buffer_free(ds_UV);
+  if(!err)
+    err = dt_gaussian_mean_blur_slang(ds_a, ds_width, ds_height, 4, gsigma)
+       || dt_gaussian_mean_blur_slang(ds_b, ds_width, ds_height, 2, gsigma);
   a = ds_a;
   b = ds_b;
   if(!err && resized)
@@ -1822,11 +1827,9 @@ static int _prefilter_chromaticity_slang(dt_slang_gpu_buffer_t *UV,
 
   if(resized)
   {
-    dt_slang_gpu_buffer_free(ds_UV);
     dt_slang_gpu_buffer_free(a);
     dt_slang_gpu_buffer_free(b);
   }
-  dt_slang_gpu_buffer_free(covariance);
   dt_slang_gpu_buffer_free(ds_a);
   dt_slang_gpu_buffer_free(ds_b);
   return err;
@@ -1901,10 +1904,20 @@ static int _guide_with_chromaticity_slang(dt_slang_gpu_buffer_t *UV,
        || dt_slang_gpu_run_2d_args("colorequal", "final_guide", ds_width, ds_height,
                                    SLBUF_DEV(covariance), SLBUF_DEV(correlations), SLBUF_DEV(ds_corrections),
                                    SLBUF_DEV(ds_b_corrections), SLBUF_DEV(ds_UV), SLBUF_DEV(ds_a),
-                                   SLBUF_DEV(ds_b), SLARG(eps), SLARG(ds_width), SLARG(ds_height))
-       || dt_gaussian_mean_blur_slang(ds_a, ds_width, ds_height, 4, gsigma)
-       || dt_gaussian_mean_blur_slang(ds_b, ds_width, ds_height, 2, gsigma);
+                                   SLBUF_DEV(ds_b), SLARG(eps), SLARG(ds_width), SLARG(ds_height));
   }
+  // free as early as _guide_with_chromaticity_cl()
+  dt_slang_gpu_buffer_free(correlations);
+  dt_slang_gpu_buffer_free(covariance);
+  if(resized)
+  {
+    dt_slang_gpu_buffer_free(ds_UV);
+    dt_slang_gpu_buffer_free(ds_corrections);
+    dt_slang_gpu_buffer_free(ds_b_corrections);
+  }
+  if(!err)
+    err = dt_gaussian_mean_blur_slang(ds_a, ds_width, ds_height, 4, gsigma)
+       || dt_gaussian_mean_blur_slang(ds_b, ds_width, ds_height, 2, gsigma);
   a = ds_a;
   b = ds_b;
   if(!err && resized)
@@ -1924,14 +1937,9 @@ static int _guide_with_chromaticity_slang(dt_slang_gpu_buffer_t *UV,
 
   if(resized)
   {
-    dt_slang_gpu_buffer_free(ds_UV);
-    dt_slang_gpu_buffer_free(ds_corrections);
-    dt_slang_gpu_buffer_free(ds_b_corrections);
     dt_slang_gpu_buffer_free(a);
     dt_slang_gpu_buffer_free(b);
   }
-  dt_slang_gpu_buffer_free(covariance);
-  dt_slang_gpu_buffer_free(correlations);
   dt_slang_gpu_buffer_free(ds_a);
   dt_slang_gpu_buffer_free(ds_b);
   return err;
