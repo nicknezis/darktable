@@ -23,6 +23,7 @@ import capture_common;
 
 static const int CAPTURE_KERNEL_ALIGN = 32;
 static const float CAPTURE_YMIN = 0.001f;
+static const float CAPTURE_BLACK = 0.003f;
 static const int CAPTURE_SMALL_ULIM = 66;
 
 // the table holds one byte per pixel, packed four to a word
@@ -119,7 +120,9 @@ void prepare_blend(uint3 gid : SV_DispatchThreadID,
 
   const int color = fcol(row, col, filters, xtrans);
   const float val = cfa.Areadsingle(col, row);
-  mask[k] = val > whites[color] || Y < CAPTURE_YMIN ? 0.0f : 1.0f;
+  const bool heat = val > whites[color];
+  const bool black = (val / whites[color]) < CAPTURE_BLACK;
+  mask[k] = heat || black ? 0.0f : 1.0f;
 }
 
 [shader("compute")]
