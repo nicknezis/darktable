@@ -4,24 +4,46 @@ on:
   schedule:
     - cron: "0 0 * * *"
   workflow_dispatch:
-  # slang-benchmark is a fork-only integration branch: republish the tester
-  # builds on every merge into it. Schedule-only workflows never register on
-  # forks, so a push trigger is the only way the nightly runs there.
-  push:
-    branches: [slang-benchmark]
 
-# a second merge while packages are still building supersedes the first
+# two runs publishing the same release at once would mix their packages
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 permissions:
   contents: read
   actions: write  # We need this to be able to cancel workflow if job fails
 
 jobs:
+  # GitHub runs schedules from the default branch only, so on the fork the
+  # nightly needs slang-benchmark to be the default branch
+  check:
+    if: github.repository == 'darktable-org/darktable' || github.ref_name == 'slang-benchmark' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+    steps:
+      - name: Check if there is anything new to publish
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: nightly_slang-benchmark
+        run: |
+          build=true
+          # rebuilding a complete release on the fork could lose its macOS
+          # package, as GitHub does not always have a macOS runner
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$GITHUB_REPOSITORY" != darktable-org/darktable ]; then
+            tag_sha=$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq .object.sha || true)
+            dmgs=$(gh api "repos/$GH_REPO/releases/tags/$TAG" --jq '[.assets[].name | select(endswith(".dmg"))] | length' || true)
+            if [ "$tag_sha" = "$GITHUB_SHA" ] && [ "$dmgs" = 1 ]; then
+              build=false
+            fi
+          fi
+          echo "build=$build" | tee -a "$GITHUB_OUTPUT"
+
   AppImage:
-    if: github.event_name == 'push' && github.repository != 'darktable-org/darktable' || github.event_name != 'push' && (github.repository == 'darktable-org/darktable' || github.event_name == 'workflow_dispatch')
+    needs: check
+    if: needs.check.outputs.build == 'true'
     name: Nightly darktable AppImage
     runs-on: ${{ matrix.os }}
     strategy:
@@ -234,7 +256,8 @@ jobs:
           retention-days: 1
 
   Windows:
-    if: github.event_name == 'push' && github.repository != 'darktable-org/darktable' || github.event_name != 'push' && (github.repository == 'darktable-org/darktable' || github.event_name == 'workflow_dispatch')
+    needs: check
+    if: needs.check.outputs.build == 'true'
     name: Nightly darktable Windows
     runs-on: ${{ matrix.os }}
     strategy:
@@ -388,7 +411,8 @@ jobs:
           retention-days: 1
 
   macOS:
-    if: github.event_name == 'push' && github.repository != 'darktable-org/darktable' || github.event_name != 'push' && (github.repository == 'darktable-org/darktable' || github.event_name == 'workflow_dispatch')
+    needs: check
+    if: needs.check.outputs.build == 'true'
     name: Nightly darktable macOS
     runs-on: ${{ matrix.build.os }}
     strategy:
@@ -494,7 +518,7 @@ jobs:
     # GitHub drops the macOS job when no hosted runner picks it up within
     # 15 minutes; on the fork, publish the other packages anyway. Re-running
     # the failed jobs within a day (artifact retention) adds the macOS one
-    if: ${{ !cancelled() && needs.AppImage.result == 'success' && needs.Windows.result == 'success' && (needs.macOS.result == 'success' || github.event_name == 'push') }}
+    if: ${{ !cancelled() && needs.AppImage.result == 'success' && needs.Windows.result == 'success' && (needs.macOS.result == 'success' || github.repository != 'darktable-org/darktable') }}
     steps:
       - name: Checkout master to update 'nightly' tag
         if: github.ref_name == 'master' # will be true only for nightly builds
@@ -519,14 +543,14 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Checkout slang-benchmark to update its nightly tag
-        if: github.event_name == 'push'
+        if: github.ref_name == 'slang-benchmark'
         uses: actions/checkout@v7
         with:
           submodules: false
           path: src
           fetch-depth: 1
       - name: Force move 'nightly_slang-benchmark' tag
-        if: github.event_name == 'push'
+        if: github.ref_name == 'slang-benchmark'
         run: |
           pushd src
           # same as for 'nightly' above: release-action leaves an existing tag
