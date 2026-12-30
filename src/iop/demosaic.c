@@ -1639,11 +1639,12 @@ gboolean process_slang(dt_iop_module_t *self,
   {
     dt_iop_demosaic_data_t *dw = piece->data;
     const gboolean fullpipe = dt_pipe_is_full(pipe);
-    gboolean autotune = d->cs_radius == 0.0f && !dt_image_altered(img->id);
+    gboolean autotune = d->cs_radius == 0.0f;
     if(g)
     {
       dt_iop_gui_enter_critical_section(self);
-      if(autotune && fullpipe)
+      // no autotuning if the user explicitly set the radius to zero in darkroom
+      if(autotune && fullpipe && !g->autotune_ignore)
         g->autotune_request = TRUE;
       autotune = fullpipe && g->autotune_request;
       dt_iop_gui_leave_critical_section(self);
