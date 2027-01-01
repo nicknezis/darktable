@@ -55,8 +55,11 @@
   As this test is used in the early phase of a pixelpipe run we don't want to shutdown
   the pipe for changed data or zoom.
 */
+static __thread int _vf_on = 0;
+
 static inline gboolean _pipe_has_shutdown(dt_dev_pixelpipe_t *pipe)
 {
+  if(_vf_on) return FALSE;
   const dt_dev_pixelpipe_stopper_t stopper = dt_atomic_get_int(&pipe->shutdown);
   return stopper > DT_DEV_PIXELPIPE_PROCESSING
       && stopper != DT_DEV_PIXELPIPE_STOP_ZOOM
@@ -1577,6 +1580,7 @@ static inline dt_hash_t _bcache_hash(const dt_dev_pixelpipe_iop_t *piece,
 static inline gboolean _piece_fast_blend(const dt_dev_pixelpipe_iop_t *piece)
 {
   const dt_iop_module_t *module = piece->module;
+  if(_vf_on) return FALSE;
   return dt_pipe_is_canvas(piece->pipe)
          && darktable.pipe_cache
          && dt_iop_has_focus(module)
@@ -1607,6 +1611,7 @@ static inline dt_dev_pixelpipe_stopper_t _module_pipe_stop(dt_dev_pixelpipe_t *p
                                                            const dt_iop_module_t *module,
                                                            float *outcacheline)
 {
+  if(_vf_on) return DT_DEV_PIXELPIPE_STOP_NO;
   const dt_dev_pixelpipe_stopper_t stopper = dt_atomic_get_int(&pipe->shutdown);
 
   if(stopper <= DT_DEV_PIXELPIPE_PROCESSING)
@@ -1674,6 +1679,7 @@ static inline dt_dev_pixelpipe_stopper_t _module_pipe_stop(dt_dev_pixelpipe_t *p
 
 gboolean dt_dev_piece_shutdown(dt_dev_pixelpipe_iop_t *piece, const gboolean test)
 {
+  if(_vf_on) return FALSE;
   /** If the remaining payload of the testing piece is small, we prefer to continue processing
       and thus return FALSE to possibly avoid the costly DT_DEV_PIXELPIPE_STOP_PIECE shutdown
       mode (invalidating all following cachelines).
@@ -3189,6 +3195,58 @@ static void _rehash_mask_writer_cacheline(dt_dev_pixelpipe_t *pipe,
   }
 }
 
+#define VF_MAX 128
+static float *_vf_data[VF_MAX] = { NULL };
+static size_t _vf_size[VF_MAX] = { 0 };
+static gboolean _vf_set[VF_MAX] = { FALSE };
+
+// keep the input of every module of a frame, compare it with that of the render without cache
+static void _vf_step(dt_dev_pixelpipe_t *pipe, const dt_iop_module_t *module, const float *data,
+                     const int width, const size_t bpp, const size_t size, const int pos)
+{
+  if(pos >= VF_MAX) return;
+  if(!_vf_on)
+  {
+    if(_vf_size[pos] != size)
+    {
+      dt_free_align(_vf_data[pos]);
+      _vf_data[pos] = dt_alloc_aligned(size);
+      _vf_size[pos] = size;
+    }
+    memcpy(_vf_data[pos], data, size);
+    _vf_set[pos] = TRUE;
+    return;
+  }
+  if(!_vf_set[pos] || _vf_size[pos] != size)
+  {
+    dt_print(DT_DEBUG_ALWAYS, "VFSTEP input of %s: not seen in the frame", module->op);
+    return;
+  }
+  const uint32_t *a = (const uint32_t *)_vf_data[pos];
+  const uint32_t *b = (const uint32_t *)data;
+  const size_t ch = bpp / 4;
+  size_t bits = 0, big = 0, shown = 0;
+  float mx = 0.f;
+  // raw input can be 16 bit, then only the bits are compared
+  for(size_t i = 0; i < size / 4; i++)
+    if(a[i] != b[i] && !(ch == 4 && (i & 3) == 3))
+    {
+      const float fa = _vf_data[pos][i], fb = data[i], d = fabsf(fa - fb);
+      bits++;
+      if(!(d <= 1e-4f)) big++;
+      if(d > mx) mx = d;
+      if(shown < 4 && (bits == 1 || !(d <= 1e-3f)))
+      {
+        const size_t px = ch ? i / ch : i;
+        dt_print(DT_DEBUG_ALWAYS, "VFSTEP   %s x %zu y %zu c %zu frame %.9g render %.9g", module->op,
+                 px % width, px / width, ch ? i % ch : 0, fa, fb);
+        shown++;
+      }
+    }
+  dt_print(DT_DEBUG_ALWAYS, "VFSTEP input of %s: %zu values not identical, %zu by more than 1e-4, max %g",
+           module->op, bits, big, mx);
+}
+
 // recursive helper for process, returns TRUE in case of unfinished work or error
 static gboolean _dev_pixelpipe_process_rec(dt_dev_pixelpipe_t *pipe,
                                            dt_develop_t *dev,
@@ -3481,6 +3539,28 @@ static gboolean _dev_pixelpipe_process_rec(dt_dev_pixelpipe_t *pipe,
       Before actually processing a module we can use a simplified test for a
       shutdown request ensuring input cl_mem is released.
   */
+  if(input && dt_pipe_is_full(pipe) && getenv("DT_VERIFY"))
+  {
+    const size_t vbpp = dt_iop_buffer_dsc_to_bpp(input_format);
+    const size_t vsz = vbpp * roi_in.width * roi_in.height;
+    float *host = input, *tmpv = NULL;
+#ifdef HAVE_SLANG_GPU
+    if(pipe->slang_image && pipe->slang_host == input && !pipe->slang_host_valid)
+    {
+      host = tmpv = dt_alloc_aligned(vsz);
+      dt_slang_gpu_image_read(pipe->slang_image, tmpv);
+    }
+#endif
+#ifdef HAVE_OPENCL
+    if(cl_mem_input)
+    {
+      host = tmpv = dt_alloc_aligned(vsz);
+      _copy_image_to_host_err(pipe->devid, tmpv, cl_mem_input, roi_in.width, roi_in.height, vbpp, "verify");
+    }
+#endif
+    _vf_step(pipe, module, host, roi_in.width, vbpp, vsz, pos);
+    dt_free_align(tmpv);
+  }
   if(_pipe_has_shutdown(pipe))
   {
     dt_print_pipe(DT_DEBUG_PIPE, "pipe has shutdown",
@@ -4917,6 +4997,51 @@ restart:
                                                                &cl_mem_out, &out_format,
                                                                &roi,
                                                                modules, pieces, pos);
+  if(!err && getenv("DT_VERIFY") && dt_pipe_is_full(pipe) && !pipe->nocache && buf)
+  {
+    const size_t sz = (size_t)4 * width * height;
+    uint8_t *keep = malloc(sz);
+    memcpy(keep, buf, sz);
+    const dt_dev_detail_mask_t scharr = pipe->scharr;
+    const dt_iop_buffer_dsc_t dsc = pipe->dsc;
+    // a nocache run invalidates the cachelines it finds, so keep their hashes
+    const size_t hsz = sizeof(dt_hash_t) * pipe->cache.entries;
+    dt_hash_t *hashes = malloc(hsz);
+    memcpy(hashes, pipe->cache.hash, hsz);
+    hashes[0] = hashes[1] = DT_INVALID_HASH;
+    const int stop0 = dt_atomic_get_int(&pipe->shutdown);
+    pipe->nocache = TRUE;
+    _vf_on = 1;
+    memset(&pipe->scharr, 0, sizeof(pipe->scharr));
+    void *vbuf = NULL, *vcl = NULL;
+    dt_iop_buffer_dsc_t _vf = { 0 }, *vf = &_vf;
+    const gboolean verr = _dev_pixelpipe_process_rec_and_backcopy(pipe, dev, &vbuf, &vcl, &vf, &roi, modules, pieces, pos);
+    memcpy(pipe->cache.hash, hashes, hsz);
+    if(verr || !vbuf)
+      dt_print(DT_DEBUG_ALWAYS, "VERIFY skipped");
+    else
+    {
+      int mx = 0; size_t bad = 0;
+      for(size_t k = 0; k < sz; k++)
+        if((k & 3) != 3)
+        {
+          const int d = abs((int)keep[k] - ((uint8_t *)vbuf)[k]);
+          mx = MAX(mx, d);
+          if(d > 1 && bad++ < 6)
+            dt_print(DT_DEBUG_ALWAYS, "VFPIX x %zu y %zu c %zu frame %d render %d",
+                     (k / 4) % width, (k / 4) / width, k & 3, keep[k], ((uint8_t *)vbuf)[k]);
+        }
+      dt_print(DT_DEBUG_ALWAYS, "VERIFY max %d bad %zu of %zu stop %d", mx, bad, sz / 4 * 3, stop0);
+    }
+    dt_dev_clear_scharr_mask(pipe);
+    _vf_on = 0;
+    pipe->nocache = FALSE;
+    pipe->scharr = scharr;
+    pipe->dsc = dsc;
+    free(hashes);
+    free(keep);
+  }
+  if(dt_pipe_is_full(pipe)) memset(_vf_set, 0, sizeof(_vf_set));
   // get status summary of opencl queue by checking the eventlist
   const gboolean oclerr = (pipe->devid > DT_DEVICE_CPU)
                           ? (dt_opencl_events_flush(pipe->devid, TRUE) != CL_SUCCESS)
