@@ -5702,7 +5702,7 @@ gboolean dt_dev_write_scharr_mask_slang(dt_dev_pixelpipe_iop_t *piece,
   p->scharr.dev_data = out;
   p->scharr.size = bsize;
   memcpy(&p->scharr.roi, roi, sizeof(dt_iop_roi_t));
-  p->scharr.hash = dt_hash(DT_INITHASH, &p->scharr.roi, sizeof(dt_iop_roi_t));
+  p->scharr.hash = _scharr_mask_hash(piece, roi);
 
   dt_print_pipe(DT_DEBUG_PIPE | DT_DEBUG_VERBOSE, "write scharr mask slang",
                 p, NULL, DT_DEVICE_NONE, roi, NULL);
